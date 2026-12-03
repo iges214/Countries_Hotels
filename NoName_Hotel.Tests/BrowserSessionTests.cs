@@ -94,7 +94,7 @@ public sealed class BrowserSessionTests
 
         client.DefaultRequestHeaders.Authorization = new("Bearer", token);
         var changed = await client.PostAsJsonAsync("/api/v1/account/password",
-            new { CurrentPassword = "ValidPassword1!", NewPassword = "ChangedPassword1!" });
+            new { CurrentPassword = "ValidPassword1!", NewPassword = "ChangedPassword1!", ConfirmNewPassword = "ChangedPassword1!" });
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await RefreshAsync(client, path, cookie, true)).StatusCode);

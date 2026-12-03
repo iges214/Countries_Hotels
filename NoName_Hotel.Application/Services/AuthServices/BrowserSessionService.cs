@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using NoName_Hotel.Application.Contracts;
+using NoName_Hotel.Application.Contracts.AuthContracts;
 using NoName_Hotel.Application.DTO.AuthDto;
 using NoName_Hotel.Common.JWT;
 using NoName_Hotel.Domain.Entities.Models;
@@ -17,7 +18,7 @@ public sealed class BrowserSessionService(
     IHotelRepository db,
     UserManager<ApplicationUser> users,
     IOptions<JwtSettings> jwtOptions,
-    TimeProvider clock)
+    TimeProvider clock, IEmailVerificationStore verification)
 {
     public const string SessionIdClaim = "session_id";
     private static readonly TimeSpan IdleLimit = TimeSpan.FromHours(6);
@@ -26,6 +27,8 @@ public sealed class BrowserSessionService(
     public Task<BrowserSessionTokens> StartAsync(ApplicationUser user) =>
         db.ExecuteSerializableAsync(async () =>
         {
+            if ((await verification.StatusAsync()).Active && !user.EmailConfirmed)
+                throw new InvalidOperationException("Email confirmation is required before starting a session.");
             var now = clock.GetUtcNow().UtcDateTime;
             await db.Query<BrowserSession>().Where(s => s.UserId == user.Id && s.ExpiresAt <= now).ExecuteDeleteAsync();
             var session = new BrowserSession
@@ -56,7 +59,8 @@ public sealed class BrowserSessionService(
 
             // Only replay of a previously issued secret can revoke the session.
             var user = token.Used ? null : await users.FindByIdAsync(session.UserId);
-            if (user is null || user.SecurityStamp != session.SecurityStamp || await users.IsLockedOutAsync(user))
+            if (user is null || user.SecurityStamp != session.SecurityStamp || await users.IsLockedOutAsync(user)
+                || ((await verification.StatusAsync()).Active && !user.EmailConfirmed))
             {
                 session.Revoked = true;
                 await db.SaveChangesAsync();

@@ -1,5 +1,11 @@
 # SmarterASP deployment
 
+For the current manual update release, start with `docs/production-update/00-START-HERE.md`.
+Use `scripts/Publish-SmarterAsp.ps1 -PublicUpdate` and then `scripts/Assemble-ProductionUpdate.ps1`
+for a public package that excludes private/development settings and local uploads. The existing
+default publish mode below is the historical initial-install workflow and copies private settings
+separately; do not use that private copy to replace the current hosted configuration during an update.
+
 NoNameHotel is a single-site deployment: the ASP.NET Core 10 API serves the built React app
 from the same origin. Use the Windows hosting plan (`W60-US`) and create an MSSQL database.
 The API uses SQL Server and does not run migrations automatically at startup.
@@ -14,13 +20,19 @@ The API uses SQL Server and does not run migrations automatically at startup.
    user, booking, or photo records need to be retained.
 4. Copy `docs/appsettings.SmarterAsp.example.json` to
    `NoName_Hotel.api/appsettings.Production.json`. Put the SmarterASP SQL connection string in
-   `ConnectionStrings.NoName_HotelDbConnectionString` and a newly generated random secret of at
-   least 32 UTF-8 bytes in `JwtSettings.key`. Generate one in PowerShell with
+   `ConnectionStrings.NoName_HotelDbConnectionString`. For an existing deployment, preserve its
+   current `JwtSettings.key`, issuer and audience to retain sessions. Only for a NEW installation,
+   generate a random secret of at least 32 UTF-8 bytes in PowerShell with
    `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(64))`.
    This production file is ignored by Git. Set `PasswordReset.FrontendUrl` to the public site
    origin and configure `HotelMail` with the SMTP host, port, verified sender, username, and
    password. Without both settings, reset requests still return a generic response but no email
    can be delivered.
+
+For email verification updates, follow [EMAIL-VERIFICATION.md](EMAIL-VERIFICATION.md) first.
+Schema migration does not activate verification. Activation is a separate one-time operator
+command during a registration maintenance window; never replace the existing production key
+or run the activation command automatically as part of publishing.
 
 ## Build the deploy package
 

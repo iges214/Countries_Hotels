@@ -13,4 +13,7 @@ public interface IHotelRepository
     Task<T> ExecuteSerializableAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken = default);
     Task<Hotel?> LockBranchAsync(int hotelId, CancellationToken cancellationToken = default);
     Task<bool> LockBookingUserAsync(string userId, CancellationToken cancellationToken = default);
+    Task<bool> LockAccountAsync(string userId, CancellationToken cancellationToken = default);
+    Task<PasswordRecoveryRequest?> LockNextRecoveryRequestAsync(CancellationToken cancellationToken = default);
+    Task LockGoogleLoginAsync(string subject, CancellationToken cancellationToken = default);
 }

@@ -228,8 +228,8 @@ public class AdministrationTests
         var passwordPath = administrator ? "/api/v1/admin/password" : "/api/v1/account/password";
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(updatePath, new UpdateAccountDto("New", "Name"))).StatusCode);
         Assert.Equal("New", (await client.GetFromJsonAsync<AccountDto>(profilePath))!.FirstName);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(passwordPath, new ChangePasswordDto("WrongPassword1!", "NewPassword1!"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(passwordPath, new ChangePasswordDto("ValidPassword1!", "NewPassword1!"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(passwordPath, new ChangePasswordDto("WrongPassword1!", "NewPassword1!", "NewPassword1!"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(passwordPath, new ChangePasswordDto("ValidPassword1!", "NewPassword1!", "NewPassword1!"))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(profilePath)).StatusCode);
     }
 }

@@ -27,6 +27,9 @@ namespace NoName_Hotel.api.Controllers
             var errorDetails = string.Join("; ", errors.Select(a => a.Description));
             return e.Code switch
             {
+                ErrorCodes.EmailConfirmationRequired => Problem(statusCode: 403, title: "Email confirmation required",
+                    detail: errorDetails, extensions: new Dictionary<string, object?> { ["code"] = e.Code }),
+                ErrorCodes.Unavailable => Problem(statusCode: 503, title: "Temporarily unavailable", detail: errorDetails),
                 ErrorCodes.NotFound => Problem(
                     statusCode: StatusCodes.Status404NotFound,
                     title: "Resource not found",

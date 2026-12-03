@@ -26,6 +26,49 @@ namespace NoName_Hotel.Infrastructure.Data
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            builder.Entity<PasswordRecoveryRequest>(request =>
+            {
+                request.ToTable("PasswordRecoveryRequests");
+                request.HasIndex(r => new { r.ClaimedAt, r.CreatedAt });
+                request.Property(r => r.ProtectedEmail).HasMaxLength(2048);
+            });
+            builder.Entity<PasswordRecoveryState>(state =>
+            {
+                state.ToTable("PasswordRecoveryStates");
+                state.HasKey(r => r.UserId);
+                state.HasIndex(r => r.ChallengeId).IsUnique();
+                state.Property(r => r.ProtectedOtpHash).HasMaxLength(2048);
+                state.Property(r => r.Salt).HasMaxLength(32);
+                state.Property(r => r.SecurityStampHash).HasMaxLength(64).IsUnicode(false);
+                state.Property(r => r.GrantHash).HasMaxLength(64).IsUnicode(false);
+                state.HasOne<ApplicationUser>().WithOne().HasForeignKey<PasswordRecoveryState>(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            builder.Entity<GoogleAuthenticationAttempt>(attempt =>
+            {
+                attempt.ToTable("GoogleAuthenticationAttempts");
+                attempt.Property(r => r.NonceHash).HasMaxLength(64).IsUnicode(false);
+                attempt.Property(r => r.BrowserHash).HasMaxLength(64).IsUnicode(false);
+                attempt.Property(r => r.SecurityStampHash).HasMaxLength(64).IsUnicode(false);
+                attempt.Property(r => r.Purpose).HasMaxLength(16);
+                attempt.Property(r => r.SessionId).HasMaxLength(36);
+                attempt.Property(r => r.UserId).HasMaxLength(450);
+                attempt.HasIndex(r => r.ExpiresAt);
+                attempt.HasOne<ApplicationUser>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+            builder.Entity<EmailVerificationState>(state =>
+            {
+                state.ToTable("EmailVerificationStates", table => table.HasCheckConstraint("CK_EmailVerificationStates_Singleton", "[Id] = 1"));
+                state.Property(s => s.Id).ValueGeneratedNever();
+                state.HasData(new EmailVerificationState { Id = 1 });
+            });
+            builder.Entity<AccountEmailThrottle>(throttle =>
+            {
+                throttle.ToTable("AccountEmailThrottles");
+                throttle.HasKey(t => new { t.UserId, t.Purpose });
+                throttle.Property(t => t.UserId).HasMaxLength(450);
+                throttle.Property(t => t.Purpose).HasMaxLength(32);
+                throttle.HasOne<ApplicationUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
             builder.Entity<BrowserSession>(session =>
             {

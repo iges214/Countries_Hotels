@@ -1,0 +1,130 @@
+IGES HOTEL: APPLICATION-ONLY UPDATE FOR AN ALREADY-ACTIVATED SITE
+Target: the existing /IGESHotel application folder, serving https://igeshotel.online
+
+This procedure replaces application binaries and the React frontend only. It is
+not the earlier database/activation rollout. Production migrations and activation
+are already complete according to the owner. Do not run EF tools, SQL scripts,
+activation, administrator grants or account backfills as part of this update.
+The reported 12 confirmed production accounts were not queried during packaging.
+
+PRESERVED HOSTED FILES
+The application ZIP deliberately excludes ALL appsettings*.json files,
+web.config, app_offline.htm, wwwroot/uploads, logs, private keys and local data.
+Keep the existing hosted versions. Keep the exact application folder, application
+pool identity and Data Protection configuration/key location. Do not delete and
+recreate /IGESHotel or replace its entire wwwroot directory.
+
+The reference-only folder is NOT an upload package. Its generated web.config is
+for comparison only. Preserve hosted redirects, environment variables, request
+limits and other IIS customizations. The existing aspNetCore handler must launch
+NoName_Hotel.api.dll (or its matching apphost), with no operator command flags,
+and use the already-supported .NET 10 hosting runtime. This is a framework-
+dependent net10.0 release, not a self-contained runtime installation.
+
+MANUAL UPDATE ORDER (DO NOT DEPLOY AUTOMATICALLY)
+1. Keep the existing app_offline.htm in /IGESHotel. Back up the entire hosted
+   application, including settings, customized web.config, uploads and persistent
+   Data Protection keys. Store backups securely outside the public web root.
+2. Review the required settings below and the reference-only merge fragment.
+   Preserve existing secrets and authentication values. Do not overwrite a hosted
+   settings file with the fragment or with local development settings.
+3. Upload only IGESHotel-SmarterASP-Application-Update.zip. Extract its CONTENTS
+   directly into the existing /IGESHotel folder, overwriting application files.
+   No extra nested IGESHotel or publish directory should be created. DLLs belong
+   beside the existing web.config; index.html belongs inside wwwroot.
+4. Confirm app_offline.htm, all hosted configuration, uploads and keys still
+   exist. Compare application-files.sha256.json against the extracted payload
+   if the hosting tools support hashing. Do not remove the offline file yet if
+   configuration or extraction is incomplete. Never run activation again.
+5. When ready to bring the site back, manually remove the existing app_offline.htm
+   and restart/recycle only if the hosting service requires it. This step restores
+   public access. The ZIP does not remove the offline file automatically.
+6. Perform the post-update checks below. Keep the backup until they pass.
+
+BACKEND SETTINGS TO CHECK (environment-variable names shown)
+ASPNETCORE_ENVIRONMENT = Production (DOTNET_ENVIRONMENT must not conflict)
+Registration__Enabled = true
+HotelMail__Provider = Resend
+Resend__ApiKey = the existing valid production Resend key, in secure hosting
+                 configuration only; never in React, source control or this ZIP
+Resend__SendingDomain = igeshotel.online
+Resend__From = IGES Hotel and Suites <no-reply@igeshotel.online>
+EmailVerification__FrontendUrl = https://igeshotel.online
+EmailVerification__TokenLifetimeHours = 24
+EmailVerification__ResendCooldownSeconds = 60
+EmailVerification__MaxEmailsPerHour = 5
+PasswordReset__FrontendUrl = https://igeshotel.online
+HotelMail__Limits__DailyLimit = 90
+HotelMail__Limits__MonthlyLimit = 2500
+HotelMail__Limits__MinimumIntervalSeconds = 1
+Monitoring__EnableHealthChecksUI = false
+
+Equivalent nested JSON settings may already exist in appsettings.Production.json.
+Environment variables override JSON: check that an old SMTP provider, localhost
+origin or Registration__Enabled=false does not override the intended value.
+The ZIP contains no appsettings files, so review effective hosted values before
+bringing the site online. Defaults apply when optional limits are absent.
+
+Keep the SAME existing ConnectionStrings__NoName_HotelDbConnectionString,
+JwtSettings__key, JwtSettings__Issuer, JwtSettings__Audience, session settings,
+ApiKey, DataProtection__KeysPath (if configured), keys and IIS authentication
+configuration. Do not rotate any secret or change application identity/path in
+this update. Do not invent a new Data Protection key folder. Keep EF SQL logging
+at Warning and sensitive-data logging disabled. Sending domain is .online;
+igeshotel.com is not the intended sending domain. No DNS changes are required
+by this package; domain verification is reported complete by the owner.
+
+Frontend API requests use same-origin /api/v1. /IGESHotel is the hosting folder,
+not a new URL prefix. Verification links use https://igeshotel.online/verify-email
+with userId/token in the URL fragment. The API key is never exposed to React.
+
+EXPECTED ACCOUNT BEHAVIOR
+The current database activation state is read on each relevant authentication
+operation. Startup neither migrates nor activates. An active database causes new
+manual registrations to have EmailConfirmed=false, commit the account, request
+mail, and return verificationRequired=true without issuing a session. A valid
+password login is rejected until confirmation. Confirmation needs an explicit
+button action (POST); opening a link alone does not confirm an account.
+Legacy confirmed users, including the administrator, log in normally. IDs,
+passwords, roles, security stamps and sessions are not rewritten on startup.
+Session survival still depends on normal expiry and preserving signing keys,
+application identity, cookie settings and the existing Data Protection key ring.
+
+POST-UPDATE CHECKS
+- /health/live returns healthy. /health/ready checks the database when YOU choose
+  to request it after deployment; packaging did not access the hosted database.
+- Homepage, rooms, uploaded images and direct SPA links load on desktop/mobile.
+- Existing administrator login and role/branch permissions still work. Check a
+  previously open session where its normal expiry permits. Existing guest login
+  and bookings remain intact. No password reset should be forced.
+- Register one owner-controlled NEW email address. Expect check-your-inbox,
+  no authenticated session, and a verification email from the .online sender.
+- Correct-password login before confirmation returns the verification message.
+- Opening the email link shows a confirmation button; click it to confirm.
+  Login should then work. Test duplicate/invalid links and the neutral resend UI.
+- Inspect backend sanitized mail-submission logs and the Resend dashboard.
+  Acceptance is not proof of delivery; check recipient inbox/spam and dashboard
+  delivery status. If sending fails, the account remains unconfirmed. Fix the
+  provider configuration and request resend after the cooldown; do not backfill.
+- Test password recovery and administrator mail replies. All mail shares the
+  daily/monthly budgets; other apps using the same Resend account have additional
+  external usage. No live emails were sent by this release's automated tests.
+- Leave all existing and new test accounts for the owner to review manually.
+
+ROLLBACK
+If the app cannot start, restore app_offline.htm first. Restore the backed-up
+application binaries/frontend AND their matching configuration while retaining
+current uploads, Data Protection keys and database. Do not reverse migrations,
+reset activation or mark pending accounts confirmed. A rollback binary MUST
+enforce the already-active verification policy; a pre-feature binary could let
+new unconfirmed accounts sign in. Keep the site offline if no safe compatible
+backup exists. Do not restore an older database as part of this file update.
+
+REPRODUCING THE PACKAGE LOCALLY
+Build/test Release and run the same-origin React production build first. Then:
+powershell -File .\scripts\New-SmarterAspApplicationUpdate.ps1 -ReleaseDirectory <NEW-ABSOLUTE-FOLDER>
+Run from the backend repository. The script refuses an existing release folder,
+publishes the tested binaries with --no-build, never invokes EF/activation, and
+removes only generated staging copies of excluded files. Review test failures
+before executing it. Do not use the earlier migration rollout assembly script
+for this already-migrated, already-activated application update.

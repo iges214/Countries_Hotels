@@ -35,7 +35,26 @@ public sealed class HotelRepository(NoName_hotel_DbContext db) : IHotelRepositor
         return query.AsTracking().FirstOrDefaultAsync(h => h.Id == hotelId, cancellationToken);
     }
 
-    public async Task<bool> LockBookingUserAsync(string userId, CancellationToken cancellationToken = default)
+    public Task<bool> LockBookingUserAsync(string userId, CancellationToken cancellationToken = default) => LockAccountAsync(userId, cancellationToken);
+
+    public async Task LockGoogleLoginAsync(string subject, CancellationToken cancellationToken = default)
+    {
+        var query = db.Database.IsSqlServer()
+            ? db.Set<Microsoft.AspNetCore.Identity.IdentityUserLogin<string>>().FromSqlInterpolated($"SELECT * FROM [AspNetUserLogins] WITH (UPDLOCK, HOLDLOCK) WHERE [LoginProvider] = N'Google' AND [ProviderKey] = {subject}")
+            : db.Set<Microsoft.AspNetCore.Identity.IdentityUserLogin<string>>().Where(l => l.LoginProvider == "Google" && l.ProviderKey == subject);
+        // Lock the provider key range even when the login does not exist yet.
+        await query.AsNoTracking().ToListAsync(cancellationToken);
+    }
+
+    public Task<PasswordRecoveryRequest?> LockNextRecoveryRequestAsync(CancellationToken cancellationToken = default)
+    {
+        var query = db.Database.IsSqlServer()
+            ? db.Set<PasswordRecoveryRequest>().FromSqlRaw("SELECT TOP (1) * FROM [PasswordRecoveryRequests] WITH (UPDLOCK, HOLDLOCK) WHERE [ClaimedAt] IS NULL ORDER BY [CreatedAt], [Id]")
+            : db.Set<PasswordRecoveryRequest>().Where(r => r.ClaimedAt == null).OrderBy(r => r.CreatedAt).Take(1);
+        return query.AsTracking().FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<bool> LockAccountAsync(string userId, CancellationToken cancellationToken = default)
     {
         // Lock the account before the branch so the same request key cannot race
         // across branches. The unique database index remains the final backstop.

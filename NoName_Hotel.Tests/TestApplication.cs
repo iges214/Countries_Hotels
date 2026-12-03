@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using NoName_Hotel.Common.JWT;
 using NoName_Hotel.Infrastructure.Data;
+using NoName_Hotel.Application.Contracts;
 using NoName_Hotel.Domain.Entities.Models;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -44,10 +45,18 @@ public sealed class TestApplication : WebApplicationFactory<Program>
             builder.UseSetting("Monitoring:EnableHealthChecksUI", healthChecksUiEnabled.Value.ToString());
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["JwtSettings:key"] = "IGES-Tests-Only-Signing-Key-At-Least-32-Bytes!"
+            ["JwtSettings:key"] = "IGES-Tests-Only-Signing-Key-At-Least-32-Bytes!",
+            ["Resend:ApiKey"] = "",
+            ["HotelMail:Host"] = "",
+            ["HotelMail:Password"] = "",
+            ["PasswordRecovery:WorkerEnabled"] = "false"
         }));
         builder.ConfigureServices(services =>
         {
+            // Tests must never inherit a developer's now-configured real mail sender.
+            // Tests/harnesses that need capture explicitly replace this fake sender.
+            services.RemoveAll<IHotelMailSender>();
+            services.AddSingleton<IHotelMailSender, UnconfiguredTestMail>();
             if (clock is not null)
             {
                 services.RemoveAll<TimeProvider>();
@@ -62,6 +71,13 @@ public sealed class TestApplication : WebApplicationFactory<Program>
                 return new TestDbContext(options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
             });
         });
+    }
+
+    private sealed class UnconfiguredTestMail : IHotelMailSender
+    {
+        public bool IsConfigured => false;
+        public Task SendReplyAsync(string recipient, string subject, string body, string? replyTo, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Test mail is unconfigured. Supply a fake sender explicitly.");
     }
 
     public async Task SeedAsync()

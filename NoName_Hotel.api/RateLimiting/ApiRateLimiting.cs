@@ -12,6 +12,12 @@ public static class ApiRateLimiting
         // Authentication stays IP-limited: caller-supplied emails cannot create fresh quotas.
         options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(RequestIdentity.ClientAddress(context), _ =>
             new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 5, QueueLimit = 0 }));
+        options.AddPolicy("verification", context => RateLimitPartition.GetFixedWindowLimiter(RequestIdentity.ClientAddress(context), _ =>
+            new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 5, QueueLimit = 0 }));
+        options.AddPolicy("recoveryCode", context => RateLimitPartition.GetFixedWindowLimiter(RequestIdentity.ClientAddress(context), _ =>
+            new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 10, QueueLimit = 0 }));
+        options.AddPolicy("google", context => RateLimitPartition.GetFixedWindowLimiter(RequestIdentity.ClientAddress(context), _ =>
+            new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 20, QueueLimit = 0 }));
         options.AddPolicy("contact", context => RateLimitPartition.GetFixedWindowLimiter(RequestIdentity.Partition(context), _ =>
             new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 5, QueueLimit = 0 }));
         options.AddPolicy("fixed", context => RateLimitPartition.GetFixedWindowLimiter(RequestIdentity.Partition(context), _ =>

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -28,6 +29,8 @@ using Serilog;
 using Serilog.Events;
 using System.Text;
 using NoName_Hotel.api.RateLimiting;
+using NoName_Hotel.api.Authentication;
+using NoName_Hotel.Infrastructure.Authentication;
 
 
 Log.Logger = new LoggerConfiguration()
@@ -45,7 +48,9 @@ try
 
     Log.Information("Starting Api");
 
-    var builder = WebApplication.CreateBuilder(args);
+    // These operator switches have no values; don't feed them to the host's key/value parser.
+    var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--email-verification-status"
+        or "--activate-email-verification" or "--confirm-registration-stopped")).ToArray());
 
     builder.Host.UseSerilog((context, services, configuration) => configuration
         .ReadFrom.Configuration(context.Configuration)
@@ -83,8 +88,43 @@ try
         options.User.RequireUniqueEmail = true;
     })
         .AddRoles<IdentityRole>()
-    .AddEntityFrameworkStores<NoName_hotel_DbContext>();
+    .AddEntityFrameworkStores<NoName_hotel_DbContext>()
+    .AddTokenProvider<EmailConfirmationTokenProvider>("IGES.EmailConfirmation");
     builder.Services.AddScoped<IUserStore<ApplicationUser>, TrackingUserStore>();
+    builder.Services.Configure<IdentityOptions>(options => options.Tokens.EmailConfirmationTokenProvider = "IGES.EmailConfirmation");
+    builder.Services.AddOptions<EmailVerificationOptions>().Bind(builder.Configuration.GetSection("EmailVerification"))
+        .Validate(o => o.TokenLifetimeHours is >= 1 and <= 168 && o.ResendCooldownSeconds is >= 30 and <= 3600
+            && o.MaxEmailsPerHour is >= 1 and <= 10, "Email verification expiry or sending limits are outside supported bounds.")
+        .ValidateOnStart();
+    builder.Services.AddOptions<EmailConfirmationTokenOptions>().Configure<Microsoft.Extensions.Options.IOptions<EmailVerificationOptions>>(
+        (o, configured) => o.TokenLifespan = TimeSpan.FromHours(configured.Value.TokenLifetimeHours));
+    builder.Services.AddOptions<HotelMailLimits>().Bind(builder.Configuration.GetSection("HotelMail:Limits"))
+        .Validate(o => o.DailyLimit > 0 && o.MonthlyLimit > 0 && o.MinimumIntervalSeconds >= 1,
+            "Hotel mail budgets must be positive; the minimum interval must be at least one second.").ValidateOnStart();
+    builder.Services.AddScoped<IEmailVerificationStore, EmailVerificationStore>();
+    builder.Services.AddScoped<EmailVerificationService>();
+    builder.Services.AddScoped<PasswordRecoveryService>();
+    builder.Services.AddScoped<PasswordSecurityService>();
+    builder.Services.AddScoped<GoogleAuthenticationService>();
+    builder.Services.AddScoped<GoogleBrowserProtection>();
+    builder.Services.AddScoped<IGoogleCredentialValidator, GoogleCredentialValidator>();
+    builder.Services.Configure<PasswordRecoveryOptions>(builder.Configuration.GetSection("PasswordRecovery"));
+    builder.Services.AddHostedService<PasswordRecoveryWorker>();
+    builder.Services.AddOptions<GoogleAuthenticationOptions>().Bind(builder.Configuration.GetSection("GoogleAuthentication"))
+        .Validate(o => !o.Enabled || (o.IsConfigured && o.AllowedOrigins.All(origin =>
+            Uri.TryCreate(origin, UriKind.Absolute, out var uri) && string.IsNullOrEmpty(uri.UserInfo)
+            && uri.AbsolutePath == "/" && uri.Query.Length == 0 && uri.Fragment.Length == 0
+            && (uri.Scheme == "https" || (uri.Scheme == "http" && uri.IsLoopback)))),
+            "Enabled Google authentication requires a web client ID and trusted HTTPS origins (HTTP loopback only in development).").ValidateOnStart();
+    builder.Services.AddHttpClient<ResendMailClient>(client => client.Timeout = TimeSpan.FromSeconds(20))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    var protectionPath = builder.Configuration["DataProtection:KeysPath"];
+    if (!string.IsNullOrWhiteSpace(protectionPath))
+    {
+        var protection = builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(protectionPath));
+        if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
+        // Deliberately retain the existing application discriminator; do not invalidate reset tokens.
+    }
 
     builder.Services.AddHttpContextAccessor();
 
@@ -123,13 +163,25 @@ try
                 OnTokenValidated = async context =>
                 {
                     var stamp = context.Principal?.FindFirst("security_stamp")?.Value;
-                    if (stamp is null) return; // Compatibility with previously issued sessions.
                     var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
                     var id = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                     var user = id is null ? null : await manager.FindByIdAsync(id);
+                    if (stamp is null)
+                    {
+                        // Preserve old sessions until THIS account changes credentials.
+                        if (user is null || user.CredentialsChangedAtUtc is not null) context.Fail("The session has been revoked.");
+                        return;
+                    }
                     if (user is null || user.SecurityStamp != stamp)
                     {
                         context.Fail("The session has been revoked.");
+                        return;
+                    }
+
+                    var verification = context.HttpContext.RequestServices.GetRequiredService<IEmailVerificationStore>();
+                    if ((await verification.StatusAsync()).Active && !user.EmailConfirmed)
+                    {
+                        context.Fail("Email confirmation is required.");
                         return;
                     }
 
@@ -262,6 +314,31 @@ try
     });
 
     var app = builder.Build();
+
+    // Never invoked at startup or by an HTTP endpoint. Schema migration does NOT activate.
+    if (args.Contains("--email-verification-status") || args.Contains("--activate-email-verification"))
+    {
+        using var scope = app.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IEmailVerificationStore>();
+        if (args.Contains("--activate-email-verification"))
+        {
+            var expectedIndex = Array.IndexOf(args, "--expected-database");
+            var db = scope.ServiceProvider.GetRequiredService<NoName_hotel_DbContext>();
+            if (!args.Contains("--confirm-registration-stopped") || expectedIndex < 0 || expectedIndex + 1 >= args.Length
+                || !string.Equals(args[expectedIndex + 1], db.Database.GetDbConnection().Database, StringComparison.Ordinal))
+                throw new InvalidOperationException("Activation requires --confirm-registration-stopped and --expected-database matching the configured database. Stop ALL old instances and account writers first.");
+            if (!scope.ServiceProvider.GetRequiredService<EmailVerificationService>().IsConfigured)
+                throw new InvalidOperationException("Configure the trusted frontend origin and email sender before activation.");
+            var activated = await store.ActivateAsync();
+            Console.WriteLine($"Email verification active since {activated.ActivatedAt:O}; legacy accounts changed: {activated.LegacyAccountsConfirmed}. Repeated activation never backfills again.");
+        }
+        else
+        {
+            var status = await store.StatusAsync();
+            Console.WriteLine($"Email verification active: {status.Active}; activated: {status.ActivatedAt:O}; legacy accounts changed: {status.LegacyAccountsConfirmed}.");
+        }
+        return;
+    }
 
     // Explicit operator command; never a web endpoint or an automatic startup grant.
     var grantIndex = Array.IndexOf(args, "--grant-system-admin");

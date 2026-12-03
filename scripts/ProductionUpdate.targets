@@ -1,0 +1,11 @@
+<Project>
+  <!-- Packaging-only filter; never changes the source or hosted private configuration. -->
+  <Target Name="FilterProductionUpdateFiles" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="'%(ResolvedFileToPublish.RelativePath)' == 'appsettings.Production.json' Or '%(ResolvedFileToPublish.RelativePath)' == 'appsettings.Development.json' Or '%(ResolvedFileToPublish.Filename)' == 'launchSettings'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\','/').StartsWith('wwwroot/uploads/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\','/').StartsWith('Logs/'))" />
+    </ItemGroup>
+  </Target>
+</Project>

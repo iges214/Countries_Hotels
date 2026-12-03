@@ -175,6 +175,30 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.AccountEmailThrottle", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Purpose")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("NextAllowedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("WindowStart")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId", "Purpose");
+
+                    b.ToTable("AccountEmailThrottles", (string)null);
+                });
+
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.ApiKey", b =>
                 {
                     b.Property<int>("Id")
@@ -218,6 +242,9 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CredentialsChangedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Email")
                         .HasMaxLength(256)
@@ -586,6 +613,106 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.ToTable("Countries");
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.EmailVerificationState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ActivatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DailyAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DayStart")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LegacyAccountsConfirmed")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("MonthStart")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("MonthlyAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("NextSendAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EmailVerificationStates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EmailVerificationStates_Singleton", "[Id] = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DailyAttempts = 0,
+                            DayStart = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            LegacyAccountsConfirmed = 0,
+                            MonthStart = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
+                            MonthlyAttempts = 0,
+                            NextSendAt = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified)
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.GoogleAuthenticationAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BrowserHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("NonceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("SecurityStampHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("SessionId")
+                        .HasMaxLength(36)
+                        .HasColumnType("nvarchar(36)");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("GoogleAuthenticationAttempts", (string)null);
+                });
+
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Hotel", b =>
                 {
                     b.Property<int>("Id")
@@ -773,6 +900,81 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.ToTable("HotelMessageReplies");
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.PasswordRecoveryRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProtectedEmail")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaimedAt", "CreatedAt");
+
+                    b.ToTable("PasswordRecoveryRequests", (string)null);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.PasswordRecoveryState", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<Guid>("ChallengeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("FailureWindowStart")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("GrantExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GrantHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("OtpExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProtectedOtpHash")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<string>("Salt")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("SecurityStampHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("ChallengeId")
+                        .IsUnique();
+
+                    b.ToTable("PasswordRecoveryStates", (string)null);
+                });
+
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Room", b =>
                 {
                     b.Property<int>("Id")
@@ -919,6 +1121,15 @@ namespace NoName_Hotel.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.AccountEmailThrottle", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Booking", b =>
                 {
                     b.HasOne("NoName_Hotel.Domain.Entities.Models.Hotel", "Hotel")
@@ -999,6 +1210,14 @@ namespace NoName_Hotel.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.GoogleAuthenticationAttempt", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Hotel", b =>
                 {
                     b.HasOne("NoName_Hotel.Domain.Entities.Models.Country", "Country")
@@ -1049,6 +1268,15 @@ namespace NoName_Hotel.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("HotelMessage");
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.PasswordRecoveryState", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.ApplicationUser", null)
+                        .WithOne()
+                        .HasForeignKey("NoName_Hotel.Domain.Entities.Models.PasswordRecoveryState", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Room", b =>

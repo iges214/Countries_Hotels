@@ -7,7 +7,7 @@ The API does not invent branch records or automatically create every number in a
 
 ## Architecture
 
-The customer website and administration dashboard are in `../Frontend`. See `../Frontend/ADMIN.md` for `/admin` setup, the `AdministrationWorkspace` migration, administrator provisioning, recorded guest stays, website settings and messaging. Outgoing mail requires server-side SMTP settings; incoming mailbox ingestion is not connected.
+The customer website and administration dashboard are in `../Frontend`. See `../Frontend/ADMIN.md` for `/admin` setup, the `AdministrationWorkspace` migration, administrator provisioning, recorded guest stays, website settings and messaging. Outgoing mail requires server-side SMTP or Resend settings; incoming mailbox ingestion is not connected.
 
 | Project | Responsibility |
 | --- | --- |
@@ -252,8 +252,10 @@ responses do not reveal whether an account exists or whether mail is configured/
 invalid reset responses also use a uniform message. Identity validates token lifetime,
 purpose, account and security stamp. A successful reset persists a new password/security
 stamp together, invalidating previous reset tokens and the account's access/refresh sessions.
-Email verification remains unavailable. Isolated recovery tests capture email locally;
-real SMTP delivery still requires staging verification.
+Email verification is available behind a deliberate one-time activation boundary. Identity's
+existing confirmation field/token providers are reused; legacy users are confirmed at activation,
+and subsequent registrations must verify before login. See [EMAIL-VERIFICATION.md](EMAIL-VERIFICATION.md)
+for Resend/SMTP configuration, isolated tests, migration review and the maintenance-window runbook.
 
 Country search matches substrings of names and short names. Country hotel searches retain
 country/activity restrictions, sorting and pagination while matching substrings of hotel names.
