@@ -55,10 +55,17 @@ public class RoomPhoto
 
 public class BookingRoom
 {
+    public Guid ItemId { get; set; } = Guid.NewGuid();
     public int BookingId { get; set; }
     public Booking? Booking { get; set; }
     public int RoomId { get; set; }
     public Room? Room { get; set; }
     public decimal NightlyRate { get; set; }
     public int? Guests { get; set; }
+    // Unknown for legacy reservations; never infer ages from a total guest count.
+    public int? Adults { get; set; }
+    public int? Children { get; set; }
+    // Reserved for coordinated future item-date workflows. Null means use the booking header.
+    public DateOnly? StayFrom { get; set; }
+    public DateOnly? StayUntil { get; set; }
 }

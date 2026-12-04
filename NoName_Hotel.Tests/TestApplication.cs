@@ -39,6 +39,7 @@ public sealed class TestApplication : WebApplicationFactory<Program>
         this.environment = environment;
         this.healthChecksUiEnabled = healthChecksUiEnabled;
         connection.Open();
+        SqliteCompatibilityInterceptor.Register(connection);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -74,7 +75,7 @@ public sealed class TestApplication : WebApplicationFactory<Program>
                         .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
                 if (fileConnectionString is null) options.UseSqlite(connection);
                 else options.UseSqlite(fileConnectionString);
-                return new TestDbContext(options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
+                return new TestDbContext(options.AddInterceptors(SqliteCompatibilityInterceptor.Instance).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
             });
         });
     }

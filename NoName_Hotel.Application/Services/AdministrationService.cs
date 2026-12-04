@@ -44,6 +44,8 @@ public sealed class AdministrationService(IHotelRepository repo)
         var booking = await repo.Query<Booking>(true).Include(b => b.RoomReservations).ThenInclude(r => r.Room)
             .FirstOrDefaultAsync(b => b.Id == bookingId && b.HotelId == hotelId);
         if (booking is null) return Result.Failure(new Error(ErrorCodes.NotFound, "Booking not found."));
+        if (booking.Workflow != NoName_Hotel.Domain.Finance.ReservationWorkflow.Legacy)
+            return Result.Failure(new Error(ErrorCodes.Conflict, "Payment-enabled stays require the coordinated financial settlement workflow."));
         if (booking.Status != BookingStatus.Confirmed || booking.ActualCheckInAt.HasValue || booking.ActualCheckOutAt.HasValue)
             return Result.Failure(new Error(ErrorCodes.Conflict, "Only a confirmed reservation that has not been checked in can be checked in."));
         var today = BranchClock.Today(hotel);
@@ -66,6 +68,8 @@ public sealed class AdministrationService(IHotelRepository repo)
         if (await repo.LockBranchAsync(hotelId) is null) return Result.Failure(new Error(ErrorCodes.NotFound, "Branch not found."));
         var booking = await repo.Query<Booking>(true).FirstOrDefaultAsync(b => b.Id == bookingId && b.HotelId == hotelId);
         if (booking is null) return Result.Failure(new Error(ErrorCodes.NotFound, "Booking not found."));
+        if (booking.Workflow != NoName_Hotel.Domain.Finance.ReservationWorkflow.Legacy)
+            return Result.Failure(new Error(ErrorCodes.Conflict, "Payment-enabled stays require the coordinated financial settlement workflow."));
         if (!booking.ActualCheckInAt.HasValue || booking.ActualCheckOutAt.HasValue) return Result.Failure(new Error(ErrorCodes.Conflict, "Only a current checked-in stay can be checked out."));
         booking.ActualCheckOutAt = booking.UpdateAt = DateTime.UtcNow;
         await repo.SaveChangesAsync();

@@ -341,7 +341,19 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.Property<int>("Guest")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("GuestCheckoutId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("HoldExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("HoldStartedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<int>("HotelId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Lifecycle")
                         .HasColumnType("int");
 
                     b.Property<int>("Rooms")
@@ -368,10 +380,18 @@ namespace NoName_Hotel.Infrastructure.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<int>("Workflow")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.HasKey("Id");
+
+                    b.HasIndex("GuestCheckoutId")
+                        .IsUnique()
+                        .HasFilter("[GuestCheckoutId] IS NOT NULL");
 
                     b.HasIndex("HotelId");
 
@@ -381,11 +401,21 @@ namespace NoName_Hotel.Infrastructure.Migrations
 
                     b.HasIndex("UserId", "ClientRequestId")
                         .IsUnique()
-                        .HasFilter("[ClientRequestId] IS NOT NULL");
+                        .HasFilter("[ClientRequestId] IS NOT NULL AND [UserId] IS NOT NULL");
+
+                    b.HasIndex("Workflow", "Lifecycle", "HoldExpiresAtUtc");
 
                     b.ToTable("Bookings", t =>
                         {
+                            t.HasCheckConstraint("CK_Bookings_Hold", "([HoldStartedAtUtc] IS NULL AND [HoldExpiresAtUtc] IS NULL AND ([Lifecycle] IS NULL OR [Lifecycle] <> 1)) OR ([Workflow] = 1 AND [HoldStartedAtUtc] IS NOT NULL AND [HoldExpiresAtUtc] IS NOT NULL AND [HoldExpiresAtUtc] > [HoldStartedAtUtc])");
+
+                            t.HasCheckConstraint("CK_Bookings_Lifecycle", "[Lifecycle] IN (1,2,3,4,5)");
+
                             t.HasCheckConstraint("CK_Bookings_RequestIdentity", "([ClientRequestId] IS NULL AND [CreateRequestHash] IS NULL) OR ([ClientRequestId] IS NOT NULL AND [CreateRequestHash] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Bookings_Workflow", "[Workflow] IN (0,1)");
+
+                            t.HasCheckConstraint("CK_Bookings_WorkflowOwner", "([Workflow] = 0 AND [UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL AND [Lifecycle] IS NULL) OR ([Workflow] = 1 AND [Lifecycle] BETWEEN 1 AND 5 AND (([UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL) OR ([UserId] IS NULL AND [GuestCheckoutId] IS NOT NULL)))");
                         });
                 });
 
@@ -397,18 +427,40 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.Property<int>("RoomId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Adults")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Children")
+                        .HasColumnType("int");
+
                     b.Property<int?>("Guests")
                         .HasColumnType("int");
+
+                    b.Property<Guid>("ItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("(NEWID())");
 
                     b.Property<decimal>("NightlyRate")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<DateOnly?>("StayFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("StayUntil")
+                        .HasColumnType("date");
+
                     b.HasKey("BookingId", "RoomId");
 
                     b.HasIndex("RoomId");
 
-                    b.ToTable("BookingRooms");
+                    b.ToTable("BookingRooms", t =>
+                        {
+                            t.HasCheckConstraint("CK_BookingRooms_Ages", "([Adults] IS NULL AND [Children] IS NULL) OR ([Adults] IS NOT NULL AND [Children] IS NOT NULL AND [Adults] >= 0 AND [Children] >= 0 AND [Adults] + [Children] > 0)");
+
+                            t.HasCheckConstraint("CK_BookingRooms_ItemDates", "([StayFrom] IS NULL AND [StayUntil] IS NULL) OR ([StayFrom] IS NOT NULL AND [StayUntil] IS NOT NULL AND [StayUntil] > [StayFrom])");
+                        });
                 });
 
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.BranchOffering", b =>
@@ -1070,6 +1122,1346 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.ToTable("RoomPhotos");
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.BalancePaymentCapability", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SecretHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("SecretHash")
+                        .IsUnique();
+
+                    b.ToTable("BalancePaymentCapabilities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_BalanceCapability_Purpose", "[Purpose] = 'AccommodationBalance.Pay.v1'");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.BookingContact", b =>
+                {
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("AcceptedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DisclaimerVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<DateTimeOffset>("EmailVerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("TermsVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("BookingId");
+
+                    b.ToTable("BookingContacts", null, t =>
+                        {
+                            t.HasTrigger("TR_BookingContacts_AppendOnly");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.CardAuthorization", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Brand")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("ConsentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ExpiryMonth")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ExpiryYear")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("LastFour")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProviderCustomerId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("ReplacesAuthorizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Reusable")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TransactionEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("protectedToken")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ProtectedToken");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConsentId");
+
+                    b.HasIndex("ReplacesAuthorizationId")
+                        .IsUnique()
+                        .HasFilter("[ReplacesAuthorizationId] IS NOT NULL");
+
+                    b.ToTable("CardAuthorizations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Authorization_TestCard", "[Provider] = 1 AND [ExpiryMonth] BETWEEN 1 AND 12 AND [ExpiryYear] BETWEEN 2000 AND 9999 AND LEN([LastFour]) = 4 AND [LastFour] NOT LIKE '%[^0-9]%' AND ([Status] <> 2 OR [Reusable] = 1)");
+
+                            t.HasCheckConstraint("CK_CardAuthorizations_Provider", "[Provider] IN (1,2)");
+
+                            t.HasCheckConstraint("CK_CardAuthorizations_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_CardAuthorizations_Status", "[Status] IN (1,2,3,4)");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.ChargingConsent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AcceptedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConditionsVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("DisclaimerVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Purposes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TermsVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.ToTable("ChargingConsents", null, t =>
+                        {
+                            t.HasTrigger("TR_ChargingConsents_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ChargingConsents_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_Consent_Purposes", "[Purposes] BETWEEN 1 AND 7");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.DurableWorkItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("DueAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Failure")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("HotelId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("LogicalKey")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<int>("MaximumAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PayloadType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ProtectedPayload")
+                        .IsRequired()
+                        .HasMaxLength(20000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HotelId");
+
+                    b.HasIndex("Kind", "LogicalKey")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "DueAtUtc", "LeaseUntilUtc");
+
+                    b.ToTable("DurableWorkItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DurableWorkItems_Failure", "[Failure] IN (0,1,2,3,4)");
+
+                            t.HasCheckConstraint("CK_DurableWorkItems_Kind", "[Kind] IN (1,2,3)");
+
+                            t.HasCheckConstraint("CK_DurableWorkItems_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_DurableWorkItems_Status", "[Status] IN (1,2,3,4)");
+
+                            t.HasCheckConstraint("CK_Work_Lease", "[Attempts] >= 0 AND [MaximumAttempts] BETWEEN 1 AND 100 AND (([Status] = 2 AND [LeaseId] IS NOT NULL AND [LeaseUntilUtc] IS NOT NULL) OR ([Status] <> 2 AND [LeaseId] IS NULL AND [LeaseUntilUtc] IS NULL))");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.FinancialAuditEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("ActorType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("EntityId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("HotelId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsAdministratorException")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("NewValues")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PreviousValues")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HotelId", "OccurredAtUtc");
+
+                    b.ToTable("FinancialAuditEvents", null, t =>
+                        {
+                            t.HasTrigger("TR_FinancialAuditEvents_AppendOnly");
+
+                            t.HasCheckConstraint("CK_FinancialAuditEvents_Action", "[Action] IN (1,2,3,4,5,6,7,8,9,10,11)");
+
+                            t.HasCheckConstraint("CK_FinancialAuditEvents_ActorType", "[ActorType] IN (1,2)");
+
+                            t.HasCheckConstraint("CK_FinancialAuditEvents_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.FinancialObligation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid?>("ItemSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OfferingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemSnapshotId");
+
+                    b.HasIndex("OfferingId");
+
+                    b.HasIndex("BookingId", "SourceKey")
+                        .IsUnique();
+
+                    b.ToTable("FinancialObligations", null, t =>
+                        {
+                            t.HasTrigger("TR_FinancialObligations_AppendOnly");
+
+                            t.HasCheckConstraint("CK_FinancialObligation_Amount", "[Amount] > 0 AND [CurrencyCode] = 'NGN'");
+
+                            t.HasCheckConstraint("CK_FinancialObligations_Kind", "[Kind] IN (1,2,3,4,5,6,7)");
+
+                            t.HasCheckConstraint("CK_FinancialObligations_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.FinancialPermissionGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("GrantedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("GrantedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("HotelId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Permission")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("HotelId", "UserId", "Permission")
+                        .IsUnique()
+                        .HasFilter("[RevokedAtUtc] IS NULL");
+
+                    b.ToTable("FinancialPermissionGrants", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FinancialPermissionGrants_Permission", "[Permission] IN (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15)");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.GuestCheckoutRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClientRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("VerificationGrantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VerificationGrantId")
+                        .IsUnique();
+
+                    b.HasIndex("VerificationGrantId", "ClientRequestId")
+                        .IsUnique();
+
+                    b.ToTable("GuestCheckoutRequests", (string)null);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.GuestEmailChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaximumAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProtectedCodeVerifier")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset?>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.ToTable("GuestEmailChallenges", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GuestChallenge_Attempts", "[MaximumAttempts] BETWEEN 1 AND 10 AND [FailedAttempts] BETWEEN 0 AND [MaximumAttempts] AND [Purpose] = 'GuestCheckout.Email.v1'");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.GuestVerificationGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChallengeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("SecretHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChallengeId")
+                        .IsUnique();
+
+                    b.HasIndex("SecretHash")
+                        .IsUnique();
+
+                    b.ToTable("GuestVerificationGrants", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GuestGrant_Purpose", "[Purpose] = 'GuestCheckout.Create.v1'");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.JournalEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<int>("HotelId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<DateTimeOffset>("PostedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("ReversesEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("ReversesEntryId")
+                        .IsUnique()
+                        .HasFilter("[ReversesEntryId] IS NOT NULL");
+
+                    b.HasIndex("SourceKey")
+                        .IsUnique();
+
+                    b.HasIndex("HotelId", "PostedAtUtc");
+
+                    b.ToTable("JournalEntries", null, t =>
+                        {
+                            t.HasTrigger("TR_JournalEntries_AppendOnly");
+
+                            t.HasCheckConstraint("CK_JournalEntries_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.JournalLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Account")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Credit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Debit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ObligationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntryId");
+
+                    b.HasIndex("ObligationId");
+
+                    b.ToTable("JournalLines", null, t =>
+                        {
+                            t.HasTrigger("TR_JournalLines_AppendOnly");
+
+                            t.HasCheckConstraint("CK_JournalLine_Side", "([Debit] > 0 AND [Credit] = 0) OR ([Credit] > 0 AND [Debit] = 0)");
+
+                            t.HasCheckConstraint("CK_JournalLines_Account", "[Account] IN (1,2,3,4,5,6,7,8,9,10)");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.Payment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("Method")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId")
+                        .IsUnique();
+
+                    b.HasIndex("BookingId");
+
+                    b.ToTable("Payments", null, t =>
+                        {
+                            t.HasTrigger("TR_Payments_AppendOnly");
+
+                            t.HasCheckConstraint("CK_Payment_Amount", "[Amount] > 0 AND [CurrencyCode] = 'NGN'");
+
+                            t.HasCheckConstraint("CK_Payments_Method", "[Method] IN (1,2,3,4,5)");
+
+                            t.HasCheckConstraint("CK_Payments_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PaymentAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid>("ObligationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OperationKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObligationId");
+
+                    b.HasIndex("PaymentId", "OperationKey")
+                        .IsUnique();
+
+                    b.ToTable("PaymentAllocations", null, t =>
+                        {
+                            t.HasTrigger("TR_PaymentAllocations_AppendOnly");
+
+                            t.HasCheckConstraint("CK_PaymentAllocation_Amount", "[Amount] > 0 AND [CurrencyCode] = 'NGN'");
+
+                            t.HasCheckConstraint("CK_PaymentAllocations_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PaymentAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("IntentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProviderTransactionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IntentId");
+
+                    b.HasIndex("Provider", "IsSimulated", "ProviderTransactionId")
+                        .IsUnique()
+                        .HasFilter("[ProviderTransactionId] IS NOT NULL");
+
+                    b.HasIndex("Provider", "IsSimulated", "Reference")
+                        .IsUnique();
+
+                    b.ToTable("PaymentAttempts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PaymentAttempts_Provider", "[Provider] IN (1,2)");
+
+                            t.HasCheckConstraint("CK_PaymentAttempts_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_PaymentAttempts_Status", "[Status] IN (1,2,3,4,5,6)");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PaymentIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("OperationKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("ReservationVersion")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("varbinary(8)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId", "OperationKey")
+                        .IsUnique();
+
+                    b.ToTable("PaymentIntents", null, t =>
+                        {
+                            t.HasTrigger("TR_PaymentIntents_AppendOnly");
+
+                            t.HasCheckConstraint("CK_PaymentIntent_Amount", "[Amount] > 0 AND [CurrencyCode] = 'NGN'");
+
+                            t.HasCheckConstraint("CK_PaymentIntents_Purpose", "[Purpose] IN (1,2,3,4,5,6,7,8,9)");
+
+                            t.HasCheckConstraint("CK_PaymentIntents_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PenaltyAssessment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AccommodationBasis")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<decimal>("AssessedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("ConsentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid>("ItemSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("PaidCredit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset>("SubmittedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConsentId");
+
+                    b.HasIndex("ItemSnapshotId");
+
+                    b.HasIndex("BookingId", "ItemSnapshotId", "EventKey")
+                        .IsUnique();
+
+                    b.ToTable("PenaltyAssessments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PenaltyAssessments_Kind", "[Kind] IN (1,2,3,4,5,6,7)");
+
+                            t.HasCheckConstraint("CK_PenaltyAssessments_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_Penalty_Amounts", "[AccommodationBasis] > 0 AND [PaidCredit] >= 0 AND [AssessedAmount] >= 0 AND [AssessedAmount] <= [AccommodationBasis] AND [Kind] IN (5,6) AND [CurrencyCode] = 'NGN'");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.RefundAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid>("PaymentAllocationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentAllocationId");
+
+                    b.HasIndex("RequestId", "PaymentAllocationId")
+                        .IsUnique();
+
+                    b.ToTable("RefundAllocations", null, t =>
+                        {
+                            t.HasTrigger("TR_RefundAllocations_AppendOnly");
+
+                            t.HasCheckConstraint("CK_RefundAllocation_Amount", "[Amount] > 0 AND [CurrencyCode] = 'NGN'");
+
+                            t.HasCheckConstraint("CK_RefundAllocations_Simulation", "[IsSimulated] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.RefundOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProviderRefundId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("Provider", "IsSimulated", "Reference")
+                        .IsUnique();
+
+                    b.ToTable("RefundOperations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RefundOperations_Provider", "[Provider] IN (1,2)");
+
+                            t.HasCheckConstraint("CK_RefundOperations_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_RefundOperations_Status", "[Status] IN (1,2,3,4,5,6,7,8)");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.RefundRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CalculationEvidence")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<decimal>("EligibleAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid?>("ItemSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("RequestedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReviewedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("SubmittedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemSnapshotId");
+
+                    b.HasIndex("BookingId", "EventKey")
+                        .IsUnique();
+
+                    b.ToTable("RefundRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RefundRequests_Kind", "[Kind] IN (1,2,3,4,5,6)");
+
+                            t.HasCheckConstraint("CK_RefundRequests_Simulation", "[IsSimulated] = 1");
+
+                            t.HasCheckConstraint("CK_RefundRequests_Status", "[Status] IN (1,2,3,4,5,6,7,8)");
+
+                            t.HasCheckConstraint("CK_Refund_Amounts", "[RequestedAmount] > 0 AND [EligibleAmount] >= [RequestedAmount] AND [CurrencyCode] = 'NGN' AND ([Kind] <> 1 OR [ItemSnapshotId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.ReservationItemSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AcceptedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("DisclaimerVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<bool>("IsHoneymoonSuite")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsTwinRoom")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("NightlyRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("OriginalArrival")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("OriginalDeparture")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PreviousSnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TermsVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("PreviousSnapshotId");
+
+                    b.HasIndex("ItemId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("ReservationItemSnapshots", null, t =>
+                        {
+                            t.HasTrigger("TR_ReservationItemSnapshots_AppendOnly");
+
+                            t.HasCheckConstraint("CK_ItemSnapshot_Valid", "[Version] > 0 AND [Category] BETWEEN 1 AND 4 AND [NightlyRate] > 0 AND [CurrencyCode] = 'NGN' AND [OriginalDeparture] > [OriginalArrival]");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.ReservationPolicyVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("EffectiveFromUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PolicyKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset>("PublishedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PublishedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("RulesJson")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Category", "EffectiveFromUtc")
+                        .IsUnique();
+
+                    b.HasIndex("PolicyKey", "Version")
+                        .IsUnique();
+
+                    b.ToTable("ReservationPolicyVersions", null, t =>
+                        {
+                            t.HasTrigger("TR_ReservationPolicyVersions_AppendOnly");
+
+                            t.HasCheckConstraint("CK_Policy_Version", "[Version] > 0 AND [Category] BETWEEN 1 AND 4 AND [EffectiveFromUtc] >= [PublishedAtUtc]");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -1132,6 +2524,11 @@ namespace NoName_Hotel.Infrastructure.Migrations
 
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Booking", b =>
                 {
+                    b.HasOne("NoName_Hotel.Domain.Finance.GuestCheckoutRequest", null)
+                        .WithMany()
+                        .HasForeignKey("GuestCheckoutId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("NoName_Hotel.Domain.Entities.Models.Hotel", "Hotel")
                         .WithMany("Bookings")
                         .HasForeignKey("HotelId")
@@ -1141,8 +2538,7 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.HasOne("NoName_Hotel.Domain.Entities.Models.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Hotel");
 
@@ -1301,6 +2697,283 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.Navigation("Room");
                 });
 
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.BalancePaymentCapability", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.BookingContact", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithOne()
+                        .HasForeignKey("NoName_Hotel.Domain.Finance.BookingContact", "BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.CardAuthorization", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.ChargingConsent", null)
+                        .WithMany()
+                        .HasForeignKey("ConsentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.CardAuthorization", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesAuthorizationId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.ChargingConsent", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ReservationPolicyVersion", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.DurableWorkItem", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Hotel", null)
+                        .WithMany()
+                        .HasForeignKey("HotelId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.FinancialAuditEvent", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Hotel", null)
+                        .WithMany()
+                        .HasForeignKey("HotelId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.FinancialObligation", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ReservationItemSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("ItemSnapshotId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.BranchOffering", null)
+                        .WithMany()
+                        .HasForeignKey("OfferingId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.FinancialPermissionGrant", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Hotel", null)
+                        .WithMany()
+                        .HasForeignKey("HotelId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.GuestCheckoutRequest", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.GuestVerificationGrant", null)
+                        .WithMany()
+                        .HasForeignKey("VerificationGrantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.GuestVerificationGrant", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.GuestEmailChallenge", null)
+                        .WithMany()
+                        .HasForeignKey("ChallengeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.JournalEntry", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Hotel", null)
+                        .WithMany()
+                        .HasForeignKey("HotelId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.JournalEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversesEntryId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.JournalLine", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.JournalEntry", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.FinancialObligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.Payment", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.PaymentAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PaymentAllocation", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.FinancialObligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.Payment", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PaymentAttempt", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.PaymentIntent", null)
+                        .WithMany()
+                        .HasForeignKey("IntentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PaymentIntent", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.PenaltyAssessment", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ChargingConsent", null)
+                        .WithMany()
+                        .HasForeignKey("ConsentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ReservationItemSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("ItemSnapshotId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.RefundAllocation", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.PaymentAllocation", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentAllocationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.RefundRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.RefundOperation", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Finance.RefundRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.RefundRequest", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ReservationItemSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("ItemSnapshotId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.ReservationItemSnapshot", b =>
+                {
+                    b.HasOne("NoName_Hotel.Domain.Entities.Models.BookingRoom", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .HasPrincipalKey("ItemId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ReservationPolicyVersion", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("NoName_Hotel.Domain.Finance.ReservationItemSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousSnapshotId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
             modelBuilder.Entity("NoName_Hotel.Domain.Entities.Models.Booking", b =>
                 {
                     b.Navigation("RoomReservations");
@@ -1332,6 +3005,11 @@ namespace NoName_Hotel.Infrastructure.Migrations
                     b.Navigation("Photos");
 
                     b.Navigation("Reservations");
+                });
+
+            modelBuilder.Entity("NoName_Hotel.Domain.Finance.JournalEntry", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

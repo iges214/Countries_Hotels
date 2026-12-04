@@ -71,7 +71,9 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         var hotel = new Hotel { Name = "Isolated migration hotel", Address = "Local test fixture", CountryId = countryId, TotalRooms = 2, PerNightRate = 100 };
         db.Hotels.Add(hotel); await db.SaveChangesAsync();
         var booking = new Booking { HotelId = hotel.Id, UserId = "legacy-local-0", Guest = 2, Rooms = 1, CheckIn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1), CheckOut = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), Totalprice = 100 };
-        db.Bookings.Add(booking); await db.SaveChangesAsync();
+        // This fixture deliberately targets migration 15. Never write future columns through the current model.
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Bookings (HotelId,UserId,CheckIn,CheckOut,Guest,Rooms,Totalprice,CreateAt,UpdateAt,Status) VALUES ({booking.HotelId},{booking.UserId},{booking.CheckIn},{booking.CheckOut},{booking.Guest},{booking.Rooms},{booking.Totalprice},{booking.CreateAt},{booking.UpdateAt},{booking.Status.ToString()})");
+        booking.Id = await db.Database.SqlQueryRaw<int>("SELECT TOP (1) Id AS Value FROM Bookings ORDER BY Id DESC").SingleAsync();
         const string select = "SELECT [Id],[PasswordHash],[SecurityStamp],[ConcurrencyStamp],[EmailConfirmed] FROM [AspNetUsers] ORDER BY [Id]";
         var before = JsonSerializer.Serialize(await db.Database.SqlQueryRaw<LegacySnapshot>(select).ToListAsync());
         await db.Database.MigrateAsync(); db.ChangeTracker.Clear();

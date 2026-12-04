@@ -39,7 +39,9 @@ public sealed class ProductionAuthenticationReleaseTests(ITestOutputHelper outpu
         var country = await db.Countries.Select(c => c.CountryId).FirstAsync();
         var hotel = new Hotel { Name = "Isolated release fixture", Address = "Test only", CountryId = country, TotalRooms = 2, PerNightRate = 100 };
         db.Hotels.Add(hotel); await db.SaveChangesAsync();
-        db.Bookings.Add(new Booking { HotelId = hotel.Id, UserId = "legacy-admin", Guest = 1, Rooms = 1, CheckIn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1), CheckOut = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), Totalprice = 100 });
+        var arrival = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1);
+        // Historical release scripts are tested against their original schema, not Phase 1 columns.
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Bookings (HotelId,UserId,CheckIn,CheckOut,Guest,Rooms,Totalprice,CreateAt,UpdateAt,Status) VALUES ({hotel.Id},N'legacy-admin',{arrival},{arrival.AddDays(1)},1,1,100,{DateTime.UtcNow},{DateTime.UtcNow},N'Pending')");
         await db.SaveChangesAsync(); db.ChangeTracker.Clear();
         return (db, name);
     }
@@ -107,7 +109,7 @@ public sealed class ProductionAuthenticationReleaseTests(ITestOutputHelper outpu
         if (kind == "inactive-policy") await db.Database.ExecuteSqlRawAsync("UPDATE dbo.EmailVerificationStates SET ActivatedAt=NULL WHERE Id=1");
         if (kind == "incompatible-schema")
         {
-            await db.Database.MigrateAsync();
+            await db.Database.MigrateAsync("20261129113058_AuthenticationRecoveryAndGoogle");
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE dbo.PasswordRecoveryStates ALTER COLUMN GrantHash nvarchar(64) NULL");
         }
         var before = await Fingerprint(db);

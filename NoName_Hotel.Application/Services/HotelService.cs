@@ -132,6 +132,10 @@ public class HotelService(IHotelRepository context, ICountriesService countriesS
     {
         var hotel = await context.LockBranchAsync(id);
         if (hotel is null) return Result.NotFound(new Error(ErrorCodes.NotFound, "Hotel not found."));
+        if (await context.Query<NoName_Hotel.Domain.Finance.FinancialAuditEvent>().AnyAsync(a => a.HotelId == id)
+            || await context.Query<NoName_Hotel.Domain.Finance.FinancialPermissionGrant>().AnyAsync(g => g.HotelId == id)
+            || await context.Query<NoName_Hotel.Domain.Finance.DurableWorkItem>().AnyAsync(w => w.HotelId == id))
+            return Result.Failure(new Error(ErrorCodes.Conflict, "A branch with retained financial or processing history cannot be deleted. Deactivate it instead."));
         if (await context.Query<Booking>().AnyAsync(b => b.HotelId == id) || await context.Query<HotelAdmin>().AnyAsync(a => a.HotelId == id)
             || await context.Query<Room>().AnyAsync(r => r.HotelId == id) || await context.Query<BranchOffering>().AnyAsync(o => o.HotelId == id)
             || await context.Query<HotelMessage>().AnyAsync(m => m.HotelId == id))

@@ -87,6 +87,8 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
             var booking = await db.Query<Booking>().AsTracking().Include(b => b.RoomReservations).FirstOrDefaultAsync(b =>
                 b.Id == bookingId && b.HotelId == hotelId && b.UserId == users.UserId, cancellationToken);
             if (booking is null) return BookingFailure(ErrorCodes.NotFound, "Booking not found.");
+            if (booking.Workflow != NoName_Hotel.Domain.Finance.ReservationWorkflow.Legacy)
+                return BookingFailure(ErrorCodes.Conflict, "Payment-enabled reservations require the coordinated financial workflow.");
             if (!booking.RowVersion.SequenceEqual(dto.RowVersion!))
                 return BookingFailure(ErrorCodes.Conflict, "This reservation changed since you opened it. Review its latest details before saving again.");
             if (booking.Status == BookingStatus.Cancelled)
@@ -138,6 +140,8 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
             if (requireOwner) query = query.Where(b => b.UserId == users.UserId);
             var booking = await query.FirstOrDefaultAsync(cancellationToken);
             if (booking is null) return Result.NotFound(new Error(ErrorCodes.NotFound, "Booking not found."));
+            if (booking.Workflow != NoName_Hotel.Domain.Finance.ReservationWorkflow.Legacy)
+                return Result.Failure(new Error(ErrorCodes.Conflict, "Payment-enabled reservations require the coordinated financial workflow."));
             if (booking.Status == BookingStatus.Cancelled)
                 return Result.Failure(new Error(ErrorCodes.Conflict, "The booking is already cancelled."));
             if (booking.ActualCheckInAt.HasValue || booking.ActualCheckOutAt.HasValue)

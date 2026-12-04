@@ -88,7 +88,7 @@ public class ModelAndAvailabilityTests
         using var db = new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>()
             .UseSqlServer("Server=unused;Database=unused;Integrated Security=True;TrustServerCertificate=True").Options);
         var migrations = db.Database.GetMigrations().ToList();
-        Assert.Equal(16, migrations.Count);
+        Assert.Equal(17, migrations.Count);
         Assert.Contains("20260923110457_FirstMigration", migrations);
         Assert.Contains("20261024162737_StabilizeBookingsAndIndexes", migrations);
         Assert.Contains("20261101124606_IgesBranchRoomsAndOfferings", migrations);
@@ -97,7 +97,8 @@ public class ModelAndAvailabilityTests
         Assert.Contains("20261104070132_BrowserSessionRenewal", migrations);
         Assert.Contains("20261121140530_BookingRequestIdentity", migrations);
         Assert.Contains("20261123154033_EmailVerificationInfrastructure", migrations);
-        Assert.EndsWith("_AuthenticationRecoveryAndGoogle", migrations.Last());
+        Assert.Contains("20261129113058_AuthenticationRecoveryAndGoogle", migrations);
+        Assert.EndsWith("_FinancialFoundation", migrations.Last());
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Equal("NoName_Hotel.Infrastructure", typeof(NoName_hotel_DbContext).Assembly.GetName().Name);
         var script = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().GenerateScript(

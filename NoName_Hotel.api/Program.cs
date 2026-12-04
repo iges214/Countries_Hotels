@@ -31,6 +31,7 @@ using System.Text;
 using NoName_Hotel.api.RateLimiting;
 using NoName_Hotel.api.Authentication;
 using NoName_Hotel.Infrastructure.Authentication;
+using NoName_Hotel.Infrastructure.Finance;
 
 
 Log.Logger = new LoggerConfiguration()
@@ -204,6 +205,14 @@ try
     builder.Services.AddScoped<IApiKeyValidatorService, ApiKeyValidatorService>();
     builder.Services.AddScoped<IBookingService, BookingService>();
     builder.Services.AddScoped<IHotelRepository, HotelRepository>();
+    // Phase 1 foundations only: no payment gateway, HTTP endpoints or financial workers.
+    builder.Services.AddScoped<IFinancialPermissions, FinancialPermissions>();
+    builder.Services.AddScoped<IFinancialSecrets, FinancialSecrets>();
+    builder.Services.AddScoped<IDurableWorkStore, DurableWorkStore>();
+    builder.Services.AddScoped<FinancialPostingService>();
+    builder.Services.AddScoped<ReservationPolicyStore>();
+    builder.Services.AddScoped<FinancialBalanceReader>();
+    builder.Services.AddScoped<GuestCapabilityStore>();
     builder.Services.AddScoped<IBranchCatalogService, BranchCatalogService>();
     builder.Services.AddScoped<IPhotoStorage, LocalPhotoStorage>();
     builder.Services.AddScoped<AdministrationService>();
