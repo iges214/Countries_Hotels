@@ -16,12 +16,12 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
 {
     private string NewDatabase()
     {
-        var name = "IGES_Authentication_Tests_" + Guid.NewGuid().ToString("N");
-        output.WriteLine("Isolated LocalDB database retained for review: " + name);
-        return $"Server=(localdb)\\MSSQLLocalDB;Database={name};Integrated Security=True;TrustServerCertificate=True";
+        var connection = SqlTestDatabase.NewConnection();
+        output.WriteLine("Isolated test database: " + new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).InitialCatalog);
+        return connection;
     }
 
-    [LocalAuthSqlFact]
+    [Fact]
     public async Task Settings_recovery_preserves_SQL_sessions_until_successful_reset()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -50,7 +50,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         Assert.NotNull(await sessions.RefreshAsync(other.SessionId, other.RefreshToken, true));
     }
 
-    [LocalAuthSqlFact]
+    [Fact]
     public async Task Additive_migration_preserves_twelve_existing_accounts_admin_roles_booking_and_sessions()
     {
         await using var db = new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>().UseSqlServer(NewDatabase()).Options);
@@ -85,7 +85,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
-    [LocalAuthSqlFact]
+    [Fact]
     public async Task Concurrent_Google_nonce_replay_issues_only_one_session()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -97,7 +97,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         foreach (var reply in replies) reply.Dispose();
     }
 
-    [LocalAuthSqlFact]
+    [Fact]
     public async Task Concurrent_password_resets_consume_recovery_authorization_once()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -107,7 +107,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         foreach (var reply in replies) reply.Dispose();
     }
 
-    [LocalAuthSqlFact]
+    [Fact]
     public async Task Concurrent_linking_of_one_Google_subject_cannot_merge_two_local_accounts()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -134,13 +134,5 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         public string? SecurityStamp { get; set; }
         public string? ConcurrencyStamp { get; set; }
         public bool EmailConfirmed { get; set; }
-    }
-}
-
-internal sealed class LocalAuthSqlFactAttribute : FactAttribute
-{
-    public LocalAuthSqlFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("IGES_AUTH_SQL_TESTS") != "1") Skip = "Opt in to isolated LocalDB tests with IGES_AUTH_SQL_TESTS=1.";
     }
 }

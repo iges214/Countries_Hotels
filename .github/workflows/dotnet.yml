@@ -2,13 +2,61 @@ name: Build and test
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IGES_TEST_SQL_HOST: 127.0.0.1
+      IGES_TEST_SQL_PORT: 14333
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+      - name: Show .NET environment
+        run: dotnet --info
+      - name: Start isolated SQL Server
+        shell: bash
+        run: |
+          password="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$password"
+          echo "IGES_TEST_SQL_PASSWORD=$password" >> "$GITHUB_ENV"
+          export MSSQL_SA_PASSWORD="$password"
+          docker run --detach --name iges-ci-sql \
+            --publish 127.0.0.1:14333:1433 \
+            --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
+            --env MSSQL_MEMORY_LIMIT_MB=2048 --env MSSQL_SA_PASSWORD \
+            mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+          for attempt in {1..60}; do
+            if docker exec iges-ci-sql sh -c \
+              'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1"' >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 80 iges-ci-sql
+          echo "Isolated SQL Server did not become ready." >&2
+          exit 1
       - run: dotnet restore NoName_Hotel.sol.sln
-      - run: dotnet test NoName_Hotel.sol.sln --configuration Release --no-restore
+      - run: dotnet build NoName_Hotel.sol.sln --configuration Release --no-restore
+      - name: Run complete suite including SQL tests
+        run: dotnet test NoName_Hotel.sol.sln --configuration Release --no-build --no-restore --logger "trx;LogFileName=backend.trx" --results-directory TestResults
+      - name: Retain test results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: backend-test-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove isolated SQL Server
+        if: always()
+        run: |
+          if docker container inspect --format '{{.Id}}' iges-ci-sql >/dev/null 2>&1; then
+            docker rm --force iges-ci-sql
+          fi

@@ -153,6 +153,7 @@ Authorization: Bearer <token>
 Content-Type: application/json
 
 {
+  "requestId": "e4a4dd2c-2fcf-4b18-907b-1b779ee1c590",
   "hotelId": 1,
   "checkIn": "2027-01-10",
   "checkOut": "2027-01-12",
@@ -161,6 +162,8 @@ Content-Type: application/json
   "roomIds": [5]
 }
 ```
+
+Generate a new nonempty RequestId for each logical booking request, persist it before submitting, and reuse it with the identical payload when retrying an uncertain result. Resolve requests through `GET /api/v1/branches/{hotelId}/bookings/requests/{requestId}`. Optional ExpectedTotal detects changed reviewed prices. Booking edits must include the current opaque base64 RowVersion from the latest booking response; reload after a 409 and require user review before saving again. See [test setup](TESTING.md) for the full suite and isolated SQL Server configuration.
 
 The selected branch must match HotelId. Distinct RoomIds must match Rooms, belong to that branch,
 be available and accommodate the guests. Total = sum of selected nightly rates × nights.

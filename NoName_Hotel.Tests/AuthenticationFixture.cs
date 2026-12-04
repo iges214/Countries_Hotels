@@ -56,9 +56,7 @@ internal sealed class AuthenticationFixture : IDisposable
                 services.RemoveAll<IDataProtectionProvider>(); services.AddSingleton(protection ?? new EphemeralDataProtectionProvider());
                 if (sqlConnection is not null)
                 {
-                    var target = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(sqlConnection);
-                    if (target.DataSource != @"(localdb)\MSSQLLocalDB" || !target.InitialCatalog.StartsWith("IGES_Authentication_Tests_", StringComparison.Ordinal))
-                        throw new InvalidOperationException("SQL tests require an explicitly isolated LocalDB target.");
+                    SqlTestDatabase.ValidateIssuedConnection(sqlConnection);
                     services.RemoveAll<NoName_hotel_DbContext>();
                     services.AddScoped(_ => new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>()
                         .UseSqlServer(sqlConnection, sql => sql.EnableRetryOnFailure()).Options));
