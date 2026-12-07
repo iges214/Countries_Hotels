@@ -19,7 +19,8 @@ public static class FinancialFoundationConfiguration
         booking.HasIndex(x => new { x.Workflow, x.Lifecycle, x.HoldExpiresAtUtc });
         booking.ToTable(t =>
         {
-            t.HasCheckConstraint("CK_Bookings_WorkflowOwner", "([Workflow] = 0 AND [UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL AND [Lifecycle] IS NULL) OR ([Workflow] = 1 AND [Lifecycle] BETWEEN 1 AND 5 AND (([UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL) OR ([UserId] IS NULL AND [GuestCheckoutId] IS NOT NULL)))");
+            var lifecycles = string.Join(",", Enum.GetValues<ReservationLifecycle>().Select(value => (int)value));
+            t.HasCheckConstraint("CK_Bookings_WorkflowOwner", $"([Workflow] = 0 AND [UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL AND [Lifecycle] IS NULL) OR ([Workflow] = 1 AND [Lifecycle] IS NOT NULL AND [Lifecycle] IN ({lifecycles}) AND (([UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL) OR ([UserId] IS NULL AND [GuestCheckoutId] IS NOT NULL)))");
             t.HasCheckConstraint("CK_Bookings_Hold", "([HoldStartedAtUtc] IS NULL AND [HoldExpiresAtUtc] IS NULL AND ([Lifecycle] IS NULL OR [Lifecycle] <> 1)) OR ([Workflow] = 1 AND [HoldStartedAtUtc] IS NOT NULL AND [HoldExpiresAtUtc] IS NOT NULL AND [HoldExpiresAtUtc] > [HoldStartedAtUtc])");
         });
         var item = b.Entity<BookingRoom>();

@@ -415,7 +415,7 @@ namespace NoName_Hotel.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_Bookings_Workflow", "[Workflow] IN (0,1)");
 
-                            t.HasCheckConstraint("CK_Bookings_WorkflowOwner", "([Workflow] = 0 AND [UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL AND [Lifecycle] IS NULL) OR ([Workflow] = 1 AND [Lifecycle] BETWEEN 1 AND 5 AND (([UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL) OR ([UserId] IS NULL AND [GuestCheckoutId] IS NOT NULL)))");
+                            t.HasCheckConstraint("CK_Bookings_WorkflowOwner", "([Workflow] = 0 AND [UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL AND [Lifecycle] IS NULL) OR ([Workflow] = 1 AND [Lifecycle] IS NOT NULL AND [Lifecycle] IN (1,2,3,4,5) AND (([UserId] IS NOT NULL AND [GuestCheckoutId] IS NULL) OR ([UserId] IS NULL AND [GuestCheckoutId] IS NOT NULL)))");
                         });
                 });
 

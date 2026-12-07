@@ -40,6 +40,7 @@ public static class ReservationStanding
     }
     public static bool BlocksInventory(Booking booking, DateTimeOffset now)
     {
+        if (booking.Workflow == ReservationWorkflow.PaymentEnabled) RequireLifecycle(booking.Lifecycle);
         if (booking.Status == BookingStatus.Cancelled || booking.ActualCheckOutAt.HasValue) return false;
         if (booking.Workflow == ReservationWorkflow.Legacy) return true;
         if (booking.ActualCheckInAt.HasValue) return true;
@@ -47,14 +48,20 @@ public static class ReservationStanding
         {
             ReservationLifecycle.Reserved => true,
             ReservationLifecycle.AwaitingPayment => booking.HoldExpiresAtUtc is not null && now < booking.HoldExpiresAtUtc,
-            _ => false
+            ReservationLifecycle.Cancelled or ReservationLifecycle.Expired or ReservationLifecycle.NoShow => false,
+            _ => throw new InvalidOperationException("Payment-enabled reservations require a defined lifecycle.")
         };
     }
     public static bool CanCheckIn(ReservationWorkflow workflow, IEnumerable<ItemStanding> items) =>
         workflow == ReservationWorkflow.Legacy || Derive(workflow, items) == FinancialStanding.Settled;
     public static bool CanCheckOut(ReservationWorkflow workflow, Money totalFolioDue) => workflow == ReservationWorkflow.Legacy || totalFolioDue.Amount <= 0;
+    public static ReservationLifecycle RequireLifecycle(ReservationLifecycle? lifecycle) =>
+        lifecycle is { } value && Enum.IsDefined(value) ? value
+            : throw new InvalidOperationException("Payment-enabled reservations require a defined lifecycle.");
     public static void RequireTransition(ReservationLifecycle current, ReservationLifecycle next)
     {
+        RequireLifecycle(current);
+        RequireLifecycle(next);
         if (!(current == ReservationLifecycle.AwaitingPayment && next is ReservationLifecycle.Reserved or ReservationLifecycle.Cancelled or ReservationLifecycle.Expired
             || current == ReservationLifecycle.Reserved && next is ReservationLifecycle.Cancelled or ReservationLifecycle.NoShow))
             throw new InvalidOperationException("Invalid reservation lifecycle transition.");

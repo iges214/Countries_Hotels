@@ -4,6 +4,39 @@ This is a dormant backend foundation. It does not enable guest checkout, Paystac
 payment pages, card charging, financial controllers, expiry jobs, notifications or later-phase
 reservation workflows. No gateway implementation or financial worker is registered.
 
+## Phase 1A: required payment reservation lifecycle
+
+Payment-enabled bookings must have a non-null, defined `ReservationLifecycle`: AwaitingPayment
+(1), Reserved (2), Cancelled (3), Expired (4), or NoShow (5). The persistence guard applies this
+invariant on insert and update without assigning a default. The pure inventory evaluator also
+rejects missing/undefined payment lifecycles instead of treating them as available inventory.
+The transition graph, hold boundary, existing ownership/hold rules and legacy inventory behavior
+remain unchanged. Legacy bookings continue to require account ownership and a null lifecycle.
+
+The additive migration `20261207095034_RequirePaymentReservationLifecycle` replaces only
+`CK_Bookings_WorkflowOwner`. The payment branch now explicitly uses `Lifecycle IS NOT NULL`
+and the enum's supported values; SQL Server CHECK constraints accept UNKNOWN, so the previous
+`BETWEEN 1 AND 5` alone did not reject null. The 17 previous migration implementations/designers
+are retained unchanged. The snapshot was regenerated with EF Core tooling.
+
+Before changing the constraint, a transaction-protected preflight checks payment-enabled rows
+for null/unsupported lifecycles. SQL error 51303 requires explicit remediation if any exist.
+There is no backfill, deletion, reclassification or automatic choice of lifecycle. Review the
+actual reservation evidence before planning any remediation; do not substitute a blanket default.
+The correction does not activate payment-enabled booking workflows or authorize production
+migration execution. Reverting this corrective migration alone restores the original weaker
+constraint and must not be treated as an invariant-preserving rollback.
+
+Phase 1A validation covered all 306 discovered backend cases in disk-safe batches: 306 passed,
+zero failed/skipped. This includes 43 new lifecycle cases (34 domain/persistence, nine SQL),
+and 34 real SQL integration/release cases overall, using isolated Windows SQL Server LocalDB.
+EF reports no pending model changes. Frontend source remains unchanged; its 27 unit tests,
+production build and six relevant guest/admin/booking-contract browser checks passed. The final
+browser run reused the previously built, hash-verified isolated harness after disk exhaustion;
+no test assertions or permanent runner configuration were changed. NuGet vulnerability-data
+retrieval was unavailable (NU1900); the existing frontend bundle-size warning remains. Evidence
+and forward SQL are outside both repositories in `../output/phase1a-lifecycle-20261207`.
+
 ## Compatibility boundary
 
 `Booking.Workflow` defaults to `Legacy` in C# and SQL. The existing creation endpoint continues

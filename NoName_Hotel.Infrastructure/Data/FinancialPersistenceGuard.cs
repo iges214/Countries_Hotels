@@ -48,6 +48,7 @@ internal static class FinancialPersistenceGuard
             }
             if (entry.Entity is Booking b && entry.State is EntityState.Added or EntityState.Modified)
             {
+                if (b.Workflow == ReservationWorkflow.PaymentEnabled) ReservationStanding.RequireLifecycle(b.Lifecycle);
                 if (b.Workflow == ReservationWorkflow.Legacy && (b.UserId is null || b.GuestCheckoutId.HasValue || b.Lifecycle.HasValue || b.HoldStartedAtUtc.HasValue)
                     || b.Workflow == ReservationWorkflow.PaymentEnabled && (b.UserId is null) == (b.GuestCheckoutId is null))
                     throw new InvalidOperationException("A reservation must retain valid legacy or account-or-guest ownership.");

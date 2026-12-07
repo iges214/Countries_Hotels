@@ -97,7 +97,14 @@ public sealed partial class FinancialFoundationSqlTests
         var duplicate = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync()); Assert.IsType<Microsoft.Data.SqlClient.SqlException>(duplicate.InnerException);
         Assert.Equal(2601, ((Microsoft.Data.SqlClient.SqlException)duplicate.InnerException!).Number); db.ChangeTracker.Clear();
         await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Payments (Id,AttemptId,BookingId,Method,Amount,CurrencyCode,IsSimulated,VerifiedAtUtc) VALUES (NEWID(),{attempt.Id},{f.BookingId},1,-1,'NGN',1,SYSUTCDATETIME())"), 547, "CHECK");
+        Assert.Equal(18, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        // EF commits individual downgrade steps. Test the foundation's original destructive
+        // rollback guard at its own schema boundary, after the constraint-only correction is undone.
+        await db.Database.MigrateAsync("20261204224439_FinancialFoundation");
+        Assert.Equal(17, (await db.Database.GetAppliedMigrationsAsync()).Count());
         await SqlTestDatabase.RejectedAsync(() => db.Database.MigrateAsync(PreviousMigration), 51302, "rollback is refused");
         Assert.Equal(17, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        await db.Database.MigrateAsync();
+        Assert.Equal(18, (await db.Database.GetAppliedMigrationsAsync()).Count());
     }
 }
