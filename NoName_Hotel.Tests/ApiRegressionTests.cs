@@ -65,7 +65,7 @@ public class ApiRegressionTests
         await app.SeedAsync();
         using var guest = app.AuthenticatedClient();
         var response = await guest.PostAsJsonAsync("/api/v1/hotels/1/bookings",
-            new CreateBookingDto(1, Start, Start.AddDays(3), 3, 2, [1, 2], RequestId: Guid.NewGuid()));
+            new CreateBookingDto(1, Start, Start.AddDays(3), 3, 2, [1, 2], Adults: 3, Children: 0, RequestId: Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var booking = (await response.ReadSuccessAsync<GetBookingDto>())!;
         Assert.Equal("Pending", booking.Status);
@@ -81,7 +81,7 @@ public class ApiRegressionTests
         Assert.Equal("Confirmed", current.Status);
         Assert.False(booking.RowVersion.SequenceEqual(current.RowVersion));
         var updated = await guest.PutAsJsonAsync($"/api/v1/hotels/1/bookings/{booking.Id}",
-            new UpdateBookingDto(Start, Start.AddDays(2), 2, 1, [1], RowVersion: current.RowVersion));
+            new UpdateBookingDto(Start, Start.AddDays(2), 2, 1, [1], Adults: 2, Children: 0, RowVersion: current.RowVersion));
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var cancelled = await guest.PostAsync($"/api/v1/hotels/1/bookings/{booking.Id}/cancel", null);
         Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
@@ -100,16 +100,16 @@ public class ApiRegressionTests
         await app.SeedAsync();
         using var guest = app.AuthenticatedClient();
         var mismatch = await guest.PostAsJsonAsync("/api/hotels/2/bookings",
-            new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [1], RequestId: Guid.NewGuid()));
+            new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
         Assert.Equal("The branch in the route must match HotelId.", await mismatch.Content.ReadAsStringAsync());
         var first = await guest.PostAsJsonAsync("/api/hotels/1/bookings",
-            new CreateBookingDto(1, Start, Start.AddDays(2), 2, 2, [1, 2], RequestId: Guid.NewGuid()));
+            new CreateBookingDto(1, Start, Start.AddDays(2), 2, 2, [1, 2], Adults: 2, Children: 0, RequestId: Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         var booking = (await first.ReadSuccessAsync<GetBookingDto>())!;
         using var other = app.AuthenticatedClient("other");
         await HttpAssertions.ProblemAsync(await other.PostAsJsonAsync("/api/hotels/1/bookings",
-            new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [1], RequestId: Guid.NewGuid())),
+            new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid())),
             HttpStatusCode.Conflict, "A selected room is already reserved for these dates.");
         Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(
             $"/api/hotels/1/bookings/{booking.Id}/cancel", null)).StatusCode);

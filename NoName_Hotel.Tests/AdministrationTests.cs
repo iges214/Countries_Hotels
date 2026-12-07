@@ -79,6 +79,55 @@ public class AdministrationTests
         Assert.Equal(HttpStatusCode.Forbidden, (await ordinary.GetAsync(Root + "/bookings")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(1, 0, HttpStatusCode.Conflict)]
+    [InlineData(1, 1, HttpStatusCode.NoContent)]
+    [InlineData(null, null, HttpStatusCode.NoContent)]
+    public async Task Check_in_preserves_recorded_ages(int? adults, int? children, HttpStatusCode expected)
+    {
+        using var app = new TestApplication();
+        await app.SeedAsync();
+        var id = await SeedBooking(app);
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NoName_hotel_DbContext>();
+        var item = await db.BookingRooms.AsTracking().SingleAsync(r => r.BookingId == id);
+        item.Adults = adults;
+        item.Children = children;
+        await db.SaveChangesAsync();
+        using var admin = app.AuthenticatedClient("other", "Administrator");
+        var response = await admin.PostAsJsonAsync($"{Root}/bookings/{id}/check-in", new { Rooms = new[] { new { RoomId = 1, Guests = 2 } } });
+        Assert.Equal(expected, response.StatusCode);
+        var after = await db.BookingRooms.AsNoTracking().SingleAsync(r => r.BookingId == id);
+        Assert.Equal(adults, after.Adults);
+        Assert.Equal(children, after.Children);
+        Assert.Equal(expected == HttpStatusCode.NoContent, await db.Bookings.AnyAsync(b => b.Id == id && b.ActualCheckInAt != null));
+    }
+
+    [Fact]
+    public async Task Check_in_refuses_mixed_known_and_unknown_rooms_without_redistribution()
+    {
+        using var app = new TestApplication();
+        await app.SeedAsync();
+        var id = await SeedBooking(app);
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NoName_hotel_DbContext>();
+        var booking = await db.Bookings.AsTracking().Include(b => b.RoomReservations).SingleAsync(b => b.Id == id);
+        var known = Assert.Single(booking.RoomReservations);
+        known.Adults = 1;
+        known.Children = 0;
+        booking.Rooms = 2;
+        booking.RoomReservations.Add(new BookingRoom { RoomId = 2, NightlyRate = 100 });
+        await db.SaveChangesAsync();
+        using var admin = app.AuthenticatedClient("other", "Administrator");
+        var response = await admin.PostAsJsonAsync($"{Root}/bookings/{id}/check-in", new { Rooms = new[] { new { RoomId = 1, Guests = 1 }, new { RoomId = 2, Guests = 1 } } });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("Reconcile", await response.Content.ReadAsStringAsync());
+        var unknown = await db.BookingRooms.AsNoTracking().SingleAsync(r => r.BookingId == id && r.RoomId == 2);
+        Assert.Null(unknown.Adults);
+        Assert.Null(unknown.Children);
+        Assert.False(await db.Bookings.AnyAsync(b => b.Id == id && b.ActualCheckInAt != null));
+    }
+
     [Fact]
     public async Task Check_in_requires_confirmation_and_exact_per_room_guest_counts_and_checkout_is_recorded()
     {

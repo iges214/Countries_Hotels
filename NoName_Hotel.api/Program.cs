@@ -207,11 +207,6 @@ try
     builder.Services.AddScoped<IHotelRepository, HotelRepository>();
     // Phase 1 foundations only: no payment gateway, HTTP endpoints or financial workers.
     builder.Services.AddScoped<IFinancialPermissions, FinancialPermissions>();
-    builder.Services.AddScoped<IFinancialSecrets, FinancialSecrets>();
-    builder.Services.AddScoped<IDurableWorkStore, DurableWorkStore>();
-    builder.Services.AddScoped<FinancialPostingService>();
-    builder.Services.AddScoped<ReservationPolicyStore>();
-    builder.Services.AddScoped<FinancialBalanceReader>();
     builder.Services.AddScoped<GuestCapabilityStore>();
     builder.Services.AddScoped<IBranchCatalogService, BranchCatalogService>();
     builder.Services.AddScoped<IPhotoStorage, LocalPhotoStorage>();

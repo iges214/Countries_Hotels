@@ -25,7 +25,7 @@ public sealed class AdministrationService(IHotelRepository repo)
             b.CheckIn, b.CheckOut, b.Guest, b.Rooms, b.Totalprice, hotel.CurrencyCode, b.Status.ToString(), b.CreateAt, b.UpdateAt == default ? null : b.UpdateAt,
             b.ActualCheckInAt, b.ActualCheckOutAt,
             ExpectedCheckout(hotel, b.CheckOut, checkout),
-            b.RoomReservations.Select(r => new AdminRoomAssignment(r.RoomId, r.Room!.Number, r.Room.Category.ToString(), r.Room.BedType, r.Room.MaxGuests, r.Guests, r.NightlyRate)).ToList())).ToList() });
+            b.RoomReservations.Select(r => new AdminRoomAssignment(r.RoomId, r.Room!.Number, r.Room.Category.ToString(), r.Room.BedType, r.Room.MaxGuests, r.Guests, r.NightlyRate, r.Adults, r.Children)).ToList(), b.RowVersion)).ToList() });
     }
 
     private static DateTime ExpectedCheckout(Hotel hotel, DateOnly day, TimeOnly time)
@@ -57,7 +57,26 @@ public sealed class AdministrationService(IHotelRepository repo)
         var ids = assignments.Select(r => r.RoomId).ToArray();
         if (await repo.Query<BookingRoom>().AnyAsync(r => ids.Contains(r.RoomId) && r.BookingId != bookingId && r.Booking!.ActualCheckInAt != null && r.Booking.ActualCheckOutAt == null))
             return Result.Failure(new Error(ErrorCodes.Conflict, "A reserved room still has a checked-in guest. Record their checkout first."));
-        foreach (var assignment in assignments) assignment.Guests = dto.Rooms.Single(r => r.RoomId == assignment.RoomId).Guests;
+        var declared = assignments.Any(a => a.Adults.HasValue || a.Children.HasValue);
+        if (declared && (assignments.Any(a => !a.Adults.HasValue || !a.Children.HasValue || a.Adults < 0 || a.Children < 0)
+            || assignments.Sum(a => (long)a.Adults!.Value + a.Children!.Value) != booking.Guest))
+            return Result.Failure(new Error(ErrorCodes.Conflict, "Reconcile the recorded adults and children with the booking total before check-in."));
+        if (assignments.Any(a => a.Children > 0) && assignments.Any(a => RoomEligibility.Policy(a.Room!)?.ChildrenAllowed != true))
+            return Result.Failure(new Error(ErrorCodes.Conflict, "A reservation with children cannot check in to a restricted room."));
+        if (declared && dto.Rooms.Any(r => r.Guests < 1))
+            return Result.BadRequest(new Error(ErrorCodes.Validation, "Assign at least one declared guest to each reserved room."));
+        var adults = assignments.Sum(a => a.Adults ?? 0);
+        foreach (var assignment in assignments.OrderBy(a => a.RoomId))
+        {
+            var count = dto.Rooms.Single(r => r.RoomId == assignment.RoomId).Guests;
+            assignment.Guests = count;
+            if (declared)
+            {
+                assignment.Adults = Math.Min(adults, count);
+                assignment.Children = count - assignment.Adults.Value;
+                adults -= assignment.Adults.Value;
+            }
+        }
         booking.ActualCheckInAt = booking.UpdateAt = DateTime.UtcNow;
         await repo.SaveChangesAsync();
         return Result.Success();

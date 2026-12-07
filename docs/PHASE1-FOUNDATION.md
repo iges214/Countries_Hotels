@@ -1,5 +1,8 @@
 # Phase 1: reservation and financial foundation
 
+Historical implementation record. The portfolio migration retires the journal, obligation, allocation, refund, penalty, stored card, policy versioning and work-queue tables. It refuses to retire tables containing data. Guest verification, test payment evidence, branch permissions and audit history remain.
+
+
 This is a dormant backend foundation. It does not enable guest checkout, Paystack HTTP,
 payment pages, card charging, financial controllers, expiry jobs, notifications or later-phase
 reservation workflows. No gateway implementation or financial worker is registered.

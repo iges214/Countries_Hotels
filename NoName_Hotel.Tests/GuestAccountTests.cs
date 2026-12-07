@@ -38,7 +38,7 @@ public class GuestAccountTests
         await HttpAssertions.ProblemAsync(await guest.PostAsync("/api/v1/branches/1/bookings/31/cancel", null), HttpStatusCode.Conflict,
             "A checked-in or completed stay cannot be confirmed or cancelled. Record checkout to end the stay.");
         await HttpAssertions.ProblemAsync(await guest.PutAsJsonAsync("/api/v1/branches/1/bookings/31",
-            new UpdateBookingDto(today, today.AddDays(3), 2, 1, [1], RowVersion: bookings.Single(b => b.Id == 31).RowVersion)), HttpStatusCode.Conflict,
+            new UpdateBookingDto(today, today.AddDays(3), 2, 1, [1], Adults: 2, Children: 0, RowVersion: bookings.Single(b => b.Id == 31).RowVersion)), HttpStatusCode.Conflict,
             "A checked-in or completed stay cannot be modified.");
 
         using var anonymous = app.CreateClient(new() { BaseAddress = new Uri("https://localhost") });

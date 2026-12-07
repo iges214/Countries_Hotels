@@ -32,23 +32,6 @@ public static class FinancialFoundationConfiguration
             t.HasCheckConstraint("CK_BookingRooms_ItemDates", "([StayFrom] IS NULL AND [StayUntil] IS NULL) OR ([StayFrom] IS NOT NULL AND [StayUntil] IS NOT NULL AND [StayUntil] > [StayFrom])");
         });
 
-        var policy = b.Entity<ReservationPolicyVersion>();
-        policy.ToTable("ReservationPolicyVersions");
-        policy.HasKey(x => x.Id); policy.Property(x => x.PolicyKey).HasMaxLength(80);
-        policy.Property(x => x.PublishedBy).HasMaxLength(450); policy.Property(x => x.RulesJson).HasMaxLength(8000);
-        policy.HasIndex(x => new { x.PolicyKey, x.Version }).IsUnique();
-        policy.HasIndex(x => new { x.Category, x.EffectiveFromUtc }).IsUnique();
-        policy.ToTable(t => t.HasCheckConstraint("CK_Policy_Version", "[Version] > 0 AND [Category] BETWEEN 1 AND 4 AND [EffectiveFromUtc] >= [PublishedAtUtc]"));
-
-        var snapshot = b.Entity<ReservationItemSnapshot>(); snapshot.ToTable("ReservationItemSnapshots");
-        snapshot.HasOne<BookingRoom>().WithMany().HasForeignKey(x => x.ItemId).HasPrincipalKey(x => x.ItemId).OnDelete(DeleteBehavior.NoAction);
-        snapshot.HasOne<ReservationPolicyVersion>().WithMany().HasForeignKey(x => x.PolicyVersionId).OnDelete(DeleteBehavior.NoAction);
-        snapshot.HasOne<ReservationItemSnapshot>().WithMany().HasForeignKey(x => x.PreviousSnapshotId).OnDelete(DeleteBehavior.NoAction);
-        snapshot.HasIndex(x => new { x.ItemId, x.Version }).IsUnique();
-        snapshot.Property(x => x.RulesJson).HasMaxLength(8000); snapshot.Property(x => x.TermsVersion).HasMaxLength(80); snapshot.Property(x => x.DisclaimerVersion).HasMaxLength(80);
-        snapshot.Property(x => x.NightlyRate).HasPrecision(18, 2); snapshot.Property(x => x.CurrencyCode).HasMaxLength(3);
-        snapshot.ToTable(t => t.HasCheckConstraint("CK_ItemSnapshot_Valid", "[Version] > 0 AND [Category] BETWEEN 1 AND 4 AND [NightlyRate] > 0 AND [CurrencyCode] = 'NGN' AND [OriginalDeparture] > [OriginalArrival]"));
-
         var contact = b.Entity<BookingContact>(); contact.ToTable("BookingContacts"); contact.HasKey(x => x.BookingId);
         contact.HasOne<Booking>().WithOne().HasForeignKey<BookingContact>(x => x.BookingId).OnDelete(DeleteBehavior.NoAction);
         contact.Property(x => x.FirstName).HasMaxLength(100); contact.Property(x => x.LastName).HasMaxLength(100);
@@ -85,63 +68,6 @@ public static class FinancialFoundationConfiguration
         attempt.Property(x => x.RowVersion).IsRowVersion();
         var payment = b.Entity<Payment>(); payment.ToTable("Payments"); BookingFk(payment); Amount(payment);
         payment.HasOne<PaymentAttempt>().WithMany().HasForeignKey(x => x.AttemptId).OnDelete(DeleteBehavior.NoAction); payment.HasIndex(x => x.AttemptId).IsUnique();
-        var obligation = b.Entity<FinancialObligation>(); obligation.ToTable("FinancialObligations"); BookingFk(obligation); Amount(obligation);
-        obligation.HasOne<ReservationItemSnapshot>().WithMany().HasForeignKey(x => x.ItemSnapshotId).OnDelete(DeleteBehavior.NoAction);
-        obligation.HasOne<BranchOffering>().WithMany().HasForeignKey(x => x.OfferingId).OnDelete(DeleteBehavior.NoAction);
-        obligation.Property(x => x.SourceKey).HasMaxLength(120); obligation.HasIndex(x => new { x.BookingId, x.SourceKey }).IsUnique();
-        var allocation = b.Entity<PaymentAllocation>(); allocation.ToTable("PaymentAllocations"); Amount(allocation);
-        allocation.HasOne<Payment>().WithMany().HasForeignKey(x => x.PaymentId).OnDelete(DeleteBehavior.NoAction);
-        allocation.HasOne<FinancialObligation>().WithMany().HasForeignKey(x => x.ObligationId).OnDelete(DeleteBehavior.NoAction);
-        allocation.Property(x => x.OperationKey).HasMaxLength(120); allocation.HasIndex(x => new { x.PaymentId, x.OperationKey }).IsUnique();
-
-        var consent = b.Entity<ChargingConsent>(); consent.ToTable("ChargingConsents"); BookingFk(consent);
-        consent.HasOne<ReservationPolicyVersion>().WithMany().HasForeignKey(x => x.PolicyVersionId).OnDelete(DeleteBehavior.NoAction);
-        consent.Property(x => x.ConditionsVersion).HasMaxLength(80); consent.Property(x => x.TermsVersion).HasMaxLength(80); consent.Property(x => x.DisclaimerVersion).HasMaxLength(80);
-        consent.ToTable(t => t.HasCheckConstraint("CK_Consent_Purposes", "[Purposes] BETWEEN 1 AND 7"));
-        var auth = b.Entity<CardAuthorization>(); auth.ToTable("CardAuthorizations");
-        auth.HasOne<ChargingConsent>().WithMany().HasForeignKey(x => x.ConsentId).OnDelete(DeleteBehavior.NoAction);
-        auth.HasOne<CardAuthorization>().WithMany().HasForeignKey(x => x.ReplacesAuthorizationId).OnDelete(DeleteBehavior.NoAction);
-        auth.HasIndex(x => x.ReplacesAuthorizationId).IsUnique().HasFilter("[ReplacesAuthorizationId] IS NOT NULL");
-        auth.Property<string>("protectedToken").HasField("protectedToken").HasColumnName("ProtectedToken").HasMaxLength(4096);
-        auth.Property(x => x.ProviderCustomerId).HasMaxLength(100); auth.Property(x => x.TransactionEmail).HasMaxLength(254);
-        auth.Property(x => x.Brand).HasMaxLength(40); auth.Property(x => x.LastFour).HasMaxLength(4);
-        auth.ToTable(t => t.HasCheckConstraint("CK_Authorization_TestCard", "[Provider] = 1 AND [ExpiryMonth] BETWEEN 1 AND 12 AND [ExpiryYear] BETWEEN 2000 AND 9999 AND LEN([LastFour]) = 4 AND [LastFour] NOT LIKE '%[^0-9]%' AND ([Status] <> 2 OR [Reusable] = 1)"));
-
-        var refund = b.Entity<RefundRequest>(); refund.ToTable("RefundRequests"); BookingFk(refund);
-        refund.HasOne<ReservationItemSnapshot>().WithMany().HasForeignKey(x => x.ItemSnapshotId).OnDelete(DeleteBehavior.NoAction);
-        refund.Property(x => x.RequestedAmount).HasPrecision(18, 2); refund.Property(x => x.EligibleAmount).HasPrecision(18, 2); refund.Property(x => x.CurrencyCode).HasMaxLength(3);
-        refund.Property(x => x.RequestedBy).HasMaxLength(450); refund.Property(x => x.ReviewedBy).HasMaxLength(450);
-        refund.Property(x => x.CalculationEvidence).HasMaxLength(4000); refund.Property(x => x.EventKey).HasMaxLength(120);
-        refund.HasIndex(x => new { x.BookingId, x.EventKey }).IsUnique(); refund.Property(x => x.RowVersion).IsRowVersion();
-        refund.ToTable(t => t.HasCheckConstraint("CK_Refund_Amounts", "[RequestedAmount] > 0 AND [EligibleAmount] >= [RequestedAmount] AND [CurrencyCode] = 'NGN' AND ([Kind] <> 1 OR [ItemSnapshotId] IS NOT NULL)"));
-        var refundAllocation = b.Entity<RefundAllocation>(); refundAllocation.ToTable("RefundAllocations"); Amount(refundAllocation);
-        refundAllocation.HasOne<RefundRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.NoAction);
-        refundAllocation.HasOne<PaymentAllocation>().WithMany().HasForeignKey(x => x.PaymentAllocationId).OnDelete(DeleteBehavior.NoAction);
-        refundAllocation.HasIndex(x => new { x.RequestId, x.PaymentAllocationId }).IsUnique();
-        var operation = b.Entity<RefundOperation>(); operation.ToTable("RefundOperations");
-        operation.HasOne<RefundRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.NoAction);
-        operation.HasIndex(x => x.RequestId).IsUnique(); operation.Property(x => x.Reference).HasMaxLength(64); operation.Property(x => x.ProviderRefundId).HasMaxLength(64);
-        operation.HasIndex(x => new { x.Provider, x.IsSimulated, x.Reference }).IsUnique();
-        var penalty = b.Entity<PenaltyAssessment>(); penalty.ToTable("PenaltyAssessments"); BookingFk(penalty);
-        penalty.HasOne<ReservationItemSnapshot>().WithMany().HasForeignKey(x => x.ItemSnapshotId).OnDelete(DeleteBehavior.NoAction);
-        penalty.HasOne<ChargingConsent>().WithMany().HasForeignKey(x => x.ConsentId).OnDelete(DeleteBehavior.NoAction);
-        penalty.Property(x => x.EventKey).HasMaxLength(120); penalty.Property(x => x.RequestedBy).HasMaxLength(450); penalty.Property(x => x.ApprovedBy).HasMaxLength(450);
-        penalty.HasIndex(x => new { x.BookingId, x.ItemSnapshotId, x.EventKey }).IsUnique();
-        penalty.Property(x => x.AccommodationBasis).HasPrecision(18, 2); penalty.Property(x => x.PaidCredit).HasPrecision(18, 2); penalty.Property(x => x.AssessedAmount).HasPrecision(18, 2); penalty.Property(x => x.CurrencyCode).HasMaxLength(3);
-        penalty.ToTable(t => t.HasCheckConstraint("CK_Penalty_Amounts", "[AccommodationBasis] > 0 AND [PaidCredit] >= 0 AND [AssessedAmount] >= 0 AND [AssessedAmount] <= [AccommodationBasis] AND [Kind] IN (5,6) AND [CurrencyCode] = 'NGN'"));
-
-        var journal = b.Entity<JournalEntry>(); journal.ToTable("JournalEntries"); BookingFk(journal);
-        journal.HasOne<Hotel>().WithMany().HasForeignKey(x => x.HotelId).OnDelete(DeleteBehavior.NoAction);
-        journal.Property(x => x.SourceKey).HasMaxLength(160); journal.Property(x => x.Reason).HasMaxLength(1000); journal.Property(x => x.ActorId).HasMaxLength(450); journal.Property(x => x.CurrencyCode).HasMaxLength(3);
-        journal.HasIndex(x => x.SourceKey).IsUnique(); journal.HasIndex(x => new { x.HotelId, x.PostedAtUtc });
-        journal.HasOne<JournalEntry>().WithMany().HasForeignKey(x => x.ReversesEntryId).OnDelete(DeleteBehavior.NoAction);
-        journal.HasIndex(x => x.ReversesEntryId).IsUnique().HasFilter("[ReversesEntryId] IS NOT NULL");
-        var line = b.Entity<JournalLine>(); line.ToTable("JournalLines");
-        line.HasOne<JournalEntry>().WithMany(x => x.Lines).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.NoAction);
-        line.HasOne<FinancialObligation>().WithMany().HasForeignKey(x => x.ObligationId).OnDelete(DeleteBehavior.NoAction);
-        line.Property(x => x.Debit).HasPrecision(18, 2); line.Property(x => x.Credit).HasPrecision(18, 2);
-        line.ToTable(t => t.HasCheckConstraint("CK_JournalLine_Side", "([Debit] > 0 AND [Credit] = 0) OR ([Credit] > 0 AND [Debit] = 0)"));
-
         var permissions = b.Entity<FinancialPermissionGrant>(); permissions.ToTable("FinancialPermissionGrants");
         permissions.HasOne<Hotel>().WithMany().HasForeignKey(x => x.HotelId).OnDelete(DeleteBehavior.NoAction);
         permissions.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
@@ -153,12 +79,6 @@ public static class FinancialFoundationConfiguration
         audit.Property(x => x.EntityType).HasMaxLength(100); audit.Property(x => x.EntityId).HasMaxLength(100); audit.Property(x => x.CorrelationId).HasMaxLength(120);
         audit.Property(x => x.PreviousValues).HasMaxLength(4000); audit.Property(x => x.NewValues).HasMaxLength(4000); audit.Property(x => x.Reason).HasMaxLength(1000);
         audit.HasIndex(x => new { x.HotelId, x.OccurredAtUtc });
-
-        var work = b.Entity<DurableWorkItem>(); work.ToTable("DurableWorkItems");
-        work.HasOne<Hotel>().WithMany().HasForeignKey(x => x.HotelId).OnDelete(DeleteBehavior.NoAction);
-        work.Property(x => x.LogicalKey).HasMaxLength(160); work.Property(x => x.PayloadType).HasMaxLength(100); work.Property(x => x.ProtectedPayload).HasMaxLength(20000);
-        work.HasIndex(x => new { x.Kind, x.LogicalKey }).IsUnique(); work.HasIndex(x => new { x.Status, x.DueAtUtc, x.LeaseUntilUtc }); work.Property(x => x.RowVersion).IsRowVersion();
-        work.ToTable(t => t.HasCheckConstraint("CK_Work_Lease", "[Attempts] >= 0 AND [MaximumAttempts] BETWEEN 1 AND 100 AND (([Status] = 2 AND [LeaseId] IS NOT NULL AND [LeaseUntilUtc] IS NOT NULL) OR ([Status] <> 2 AND [LeaseId] IS NULL AND [LeaseUntilUtc] IS NULL))"));
 
         foreach (var entity in b.Model.GetEntityTypes().Where(e => typeof(ISimulatedRecord).IsAssignableFrom(e.ClrType)))
         {
@@ -175,8 +95,7 @@ public static class FinancialFoundationConfiguration
             }
         // SQL Server triggers enforce append-only retention even for direct DML. Disable OUTPUT
         // for those tables because SQL Server disallows bare OUTPUT on trigger-bearing tables.
-        foreach (var entity in b.Model.GetEntityTypes().Where(e => typeof(IAppendOnlyRecord).IsAssignableFrom(e.ClrType)
-                     || e.ClrType == typeof(ReservationPolicyVersion) || e.ClrType == typeof(ReservationItemSnapshot)))
+        foreach (var entity in b.Model.GetEntityTypes().Where(e => typeof(IAppendOnlyRecord).IsAssignableFrom(e.ClrType)))
             b.Entity(entity.ClrType).ToTable(t => { t.HasTrigger("TR_" + entity.GetTableName() + "_AppendOnly"); t.UseSqlOutputClause(false); });
     }
     private static void BookingFk<T>(EntityTypeBuilder<T> entity) where T : class =>

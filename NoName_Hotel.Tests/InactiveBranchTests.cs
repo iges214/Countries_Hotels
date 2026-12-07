@@ -102,7 +102,7 @@ public sealed class InactiveBranchTests
         using var system = app.AuthenticatedClient(role: "Administrator");
         await Deactivate(system);
         using var owner = app.AuthenticatedClient();
-        var request = new CreateBookingDto(1, Today, Today.AddDays(2), 1, RoomIds: [1], RequestId: Guid.NewGuid());
+        var request = new CreateBookingDto(1, Today, Today.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid());
         await HttpAssertions.ProblemAsync(await owner.PostAsJsonAsync(root + "/1/bookings", request), HttpStatusCode.Conflict, "This branch is not accepting new reservations.");
         await HttpAssertions.ProblemAsync(await system.PostAsJsonAsync(root + "/1/bookings", request with { RequestId = Guid.NewGuid() }), HttpStatusCode.Conflict, "This branch is not accepting new reservations.");
         using var scope = app.Services.CreateScope();
@@ -116,7 +116,7 @@ public sealed class InactiveBranchTests
         await app.SeedAsync();
         using var owner = app.AuthenticatedClient();
         var response = await owner.PostAsJsonAsync("/api/v1/branches/1/bookings",
-            new CreateBookingDto(1, Today, Today.AddDays(2), 1, RoomIds: [1], RequestId: Guid.NewGuid()));
+            new CreateBookingDto(1, Today, Today.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()));
         response.EnsureSuccessStatusCode();
         var booking = (await response.ReadSuccessAsync<GetBookingDto>())!;
         using var system = app.AuthenticatedClient(role: "Administrator");
@@ -126,7 +126,7 @@ public sealed class InactiveBranchTests
         var history = await owner.GetFromJsonAsync<PageResult<GetBookingDto>>("/api/v1/account/bookings");
         Assert.Equal(booking.Id, Assert.Single(history!.Data).Id);
         var edited = await owner.PutAsJsonAsync($"/api/v1/branches/1/bookings/{booking.Id}",
-            new UpdateBookingDto(Today, Today.AddDays(3), 1, RoomIds: [1], RowVersion: booking.RowVersion));
+            new UpdateBookingDto(Today, Today.AddDays(3), 1, Adults: 1, Children: 0, RoomIds: [1], RowVersion: booking.RowVersion));
         edited.EnsureSuccessStatusCode();
         Assert.Equal(300m, (await edited.ReadSuccessAsync<GetBookingDto>())!.TotalPrice);
         Assert.Equal(HttpStatusCode.NoContent,
@@ -162,7 +162,7 @@ public sealed class InactiveBranchTests
         Assert.Single(countryDetails!.Hotels);
         Assert.Equal(HttpStatusCode.OK,
             (await owner.PostAsJsonAsync("/api/v1/branches/1/bookings",
-                new CreateBookingDto(1, Today, Today.AddDays(2), 1, RoomIds: [1], RequestId: Guid.NewGuid()))).StatusCode);
+                new CreateBookingDto(1, Today, Today.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()))).StatusCode);
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed class InactiveBranchTests
         await app.SeedAsync();
         using var owner = app.AuthenticatedClient();
         var response = await owner.PostAsJsonAsync("/api/v1/branches/1/bookings",
-            new CreateBookingDto(1, Today, Today.AddDays(2), 1, RoomIds: [1], RequestId: Guid.NewGuid()));
+            new CreateBookingDto(1, Today, Today.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()));
         response.EnsureSuccessStatusCode();
         var booking = (await response.ReadSuccessAsync<GetBookingDto>())!;
         using (var scope = app.Services.CreateScope())

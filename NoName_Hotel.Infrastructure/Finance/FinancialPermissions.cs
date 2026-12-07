@@ -16,10 +16,6 @@ public sealed class FinancialPermissions(IHotelRepository repo, IUserServices cu
         Enum.IsDefined(permission) && !string.IsNullOrWhiteSpace(current.UserId)
         && (SystemAdministrator || await repo.Query<HotelAdmin>().AnyAsync(a => a.HotelId == hotelId && a.UserId == current.UserId, ct))
         && await repo.Query<FinancialPermissionGrant>().AnyAsync(g => g.HotelId == hotelId && g.UserId == current.UserId && g.Permission == permission && g.RevokedAtUtc == null, ct);
-    public async Task DemandAsync(int hotelId, FinancialPermission permission, CancellationToken ct = default)
-    {
-        if (!await AllowsAsync(hotelId, permission, ct)) throw new UnauthorizedAccessException("This financial operation requires an explicit branch permission.");
-    }
     public Task GrantAsync(int hotelId, string userId, FinancialPermission permission, string reason, CancellationToken ct = default) =>
         repo.ExecuteSerializableAsync(async () =>
         {
@@ -45,14 +41,4 @@ public sealed class FinancialPermissions(IHotelRepository repo, IUserServices cu
         repo.Add(FinancialAudit.Create(grant.HotelId, current.UserId, FinancialAuditAction.PermissionRevoke, nameof(FinancialPermissionGrant), grant.Id.ToString(), grant.Id.ToString(), clock.GetUtcNow(), reason));
         await repo.SaveChangesAsync(ct); return true;
     }, ct);
-    public async Task DemandIndependentReviewAsync(int hotelId, FinancialPermission permission, string requesterId, bool administratorException, string reason, CancellationToken ct = default)
-    {
-        await DemandAsync(hotelId, permission, ct);
-        if (current.UserId != requesterId) return;
-        if (!administratorException || !SystemAdministrator) throw new UnauthorizedAccessException("Independent authorized review is required.");
-        // Stage in the review transaction, never independently commit an exception without its decision.
-        var audit = FinancialAudit.Create(hotelId, current.UserId, FinancialAuditAction.AutomatedAction, "SeparationOfDutiesException",
-            requesterId, Guid.NewGuid().ToString(), clock.GetUtcNow(), reason);
-        audit.IsAdministratorException = true; audit.ApprovedBy = current.UserId; repo.Add(audit);
-    }
 }

@@ -119,10 +119,10 @@ public sealed class ReservationLifecycleSqlTests
         foreach (var state in Enum.GetValues<ReservationLifecycle>()) await InsertAsync(db, guest, (int)state, hold: true);
         var before = await Fingerprint(db);
         Assert.Equal(17, (await db.Database.GetAppliedMigrationsAsync()).Count());
-        Assert.Equal(Correction, Assert.Single(await db.Database.GetPendingMigrationsAsync()));
+        Assert.Equal(Correction, (await db.Database.GetPendingMigrationsAsync()).First());
         await db.Database.MigrateAsync();
         Assert.Equal(before, await Fingerprint(db));
-        Assert.Equal(18, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(19, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var trusted = (await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sys.check_constraints WHERE name='CK_Bookings_WorkflowOwner' AND is_disabled=0 AND is_not_trusted=0").ToListAsync()).Single();

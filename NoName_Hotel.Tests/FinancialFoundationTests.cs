@@ -83,18 +83,6 @@ public sealed class FinancialFoundationTests
         Assert.Equal(350, PolicyCalculations.GuaranteedPenalty(ApprovedReservationPolicies.Resolve(RoomCategory.Vvip), new(1000), new(50), noShow: true).Amount);
         Assert.Throws<ArgumentException>(() => PolicyCalculations.GuaranteedPenalty(policy, new(1000), new(0), true));
     }
-    [Fact]
-    public void Published_versions_serialize_snapshot_rules_without_retroactive_change()
-    {
-        var at = DateTimeOffset.Parse("2026-12-04T00:00:00Z");
-        var original = ApprovedReservationPolicies.Resolve(RoomCategory.Vip);
-        var v1 = ReservationPolicyVersion.Publish(RoomCategory.Vip, 1, original, at, at, "reviewer");
-        var accepted = v1.RulesJson;
-        var v2 = ReservationPolicyVersion.Publish(RoomCategory.Vip, 2, original with { RefundBasisPoints = 9000 }, at.AddDays(1), at, "reviewer");
-        Assert.NotEqual(accepted, v2.RulesJson); Assert.Equal(9250, JsonSerializer.Deserialize<ReservationPolicyRules>(accepted)!.RefundBasisPoints);
-        Assert.Equal(original, v1.Rules());
-        Assert.Throws<ArgumentException>(() => ReservationPolicyVersion.Publish(RoomCategory.Vip, 3, original, at.AddTicks(-1), at, "reviewer"));
-    }
     private static ItemStanding Item(RoomCategory category, decimal paid, bool guarantee = false) =>
         new(Guid.NewGuid(), category, 1000, paid, guarantee, ApprovedReservationPolicies.Resolve(category));
     [Fact]
@@ -130,15 +118,6 @@ public sealed class FinancialFoundationTests
         Assert.Throws<InvalidOperationException>(() => ReservationStanding.RequireTransition(ReservationLifecycle.Expired, ReservationLifecycle.Reserved));
     }
     [Fact]
-    public void Journal_rejects_unbalanced_or_ambiguous_lines()
-    {
-        var entry = new JournalEntry { SourceKey = "test", Lines = [new() { Debit = 10 }, new() { Credit = 10 }] };
-        entry.Validate(); entry.Lines[1].Credit = 9;
-        Assert.Throws<InvalidOperationException>(entry.Validate);
-        entry.Lines[1].Credit = 10; entry.Lines[1].Debit = 10;
-        Assert.Throws<InvalidOperationException>(entry.Validate);
-    }
-    [Fact]
     public void Prepaid_no_show_retains_actual_paid_amount_and_waives_only_the_remainder()
     {
         var partial = PolicyCalculations.PrepaidNoShow(new(1000), new(500));
@@ -148,15 +127,8 @@ public sealed class FinancialFoundationTests
         Assert.Throws<ArgumentException>(() => PolicyCalculations.PrepaidNoShow(new(1000), new(1001)));
     }
     [Fact]
-    public void Secrets_are_purpose_protected_and_absent_from_serialized_authorization_and_audit()
+    public void Audit_excludes_credentials()
     {
-        var protector = new FinancialSecrets(new EphemeralDataProtectionProvider());
-        var cipher = protector.ProtectAuthorization("AUTH_test_secret");
-        Assert.DoesNotContain("AUTH_test_secret", cipher); Assert.Equal("AUTH_test_secret", protector.UnprotectAuthorization(cipher));
-        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => protector.UnprotectWorkPayload(cipher[6..]));
-        var auth = new CardAuthorization(); auth.StoreProtectedToken(cipher);
-        Assert.DoesNotContain(cipher, JsonSerializer.Serialize(auth)); Assert.DoesNotContain(cipher, Newtonsoft.Json.JsonConvert.SerializeObject(auth));
-        Assert.Throws<ArgumentException>(() => auth.StoreProtectedToken("AUTH_plaintext"));
         var audit = FinancialAudit.Values(new Dictionary<string, object?> { ["token"] = "AUTH_test_secret", ["status"] = "AUTH_test_secret", ["amount"] = 50m, ["currency"] = "NGN" });
         Assert.DoesNotContain("AUTH_test_secret", audit); Assert.Contains("50", audit);
         Assert.DoesNotContain("AUTH_test_secret", FinancialAudit.Reason("Correct AUTH_test_secret and https://example.test/pay?token=secret"));

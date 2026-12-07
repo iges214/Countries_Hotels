@@ -1,3 +1,5 @@
+using NoName_Hotel.Domain.Finance;
+using NoName_Hotel.Application.DTO.BookingsDto;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -61,6 +63,36 @@ public sealed class AdminAccountController(IHotelRepository repo, IUserServices 
 public sealed class AdministrationController(IHotelRepository repo, AdministrationService admin, UserManager<ApplicationUser> users,
     IUserServices current, IHotelMailSender mail, ILogger<AdministrationController> logger) : BaseApiController
 {
+    public record PlatinumRequest([Required, EmailAddress] string CustomerEmail, [Required] CreateBookingDto Booking);
+    public record PlatinumGrant([Required, EmailAddress] string StaffEmail, [Required, MaxLength(1000)] string Reason);
+
+    [HttpGet("platinum-access")]
+    public async Task<IActionResult> PlatinumAccess(int hotelId, [FromServices] IFinancialPermissions permissions, CancellationToken ct)
+        => Ok(new { allowed = await permissions.AllowsAsync(hotelId, FinancialPermission.ManagePlatinum, ct) });
+
+    [HttpPost("platinum-grants"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> GrantPlatinum(int hotelId, PlatinumGrant dto, [FromServices] IFinancialPermissions permissions, CancellationToken ct)
+    {
+        if (!await repo.Query<Hotel>().AnyAsync(h => h.Id == hotelId, ct)) return NotFound();
+        var staff = await users.FindByEmailAsync(dto.StaffEmail.Trim());
+        if (staff is null || !(await users.IsInRoleAsync(staff, RoleNames.Administrator)
+            || await repo.Query<HotelAdmin>().AnyAsync(a => a.UserId == staff.Id && a.HotelId == hotelId, ct)))
+            return BadRequest(new { error = "Select a system administrator or an assigned branch administrator." });
+        await permissions.GrantAsync(hotelId, staff.Id, FinancialPermission.ManagePlatinum, dto.Reason, ct);
+        return NoContent();
+    }
+
+    [HttpPut("platinum-reservations/{bookingId:int}")]
+    public async Task<ActionResult<GetBookingDto>> UpdatePlatinum(int hotelId, int bookingId, UpdateBookingDto dto, [FromServices] IBookingService bookings, CancellationToken ct)
+        => ToActionResult(await bookings.UpdatePlatinumAsync(hotelId, bookingId, dto, ct));
+
+    [HttpPost("platinum-reservations")]
+    public async Task<ActionResult<GetBookingDto>> CreatePlatinum(int hotelId, PlatinumRequest dto, [FromServices] IBookingService bookings, CancellationToken ct)
+    {
+        if (hotelId != dto.Booking.HotelId) return BadRequest(new { error = "The booking branch must match the selected branch." });
+        return ToActionResult(await bookings.CreatePlatinumAsync(dto.Booking, dto.CustomerEmail, ct));
+    }
+
     [HttpGet("bookings")]
     public async Task<ActionResult<PageResult<AdminBookingDto>>> Bookings(int hotelId, [FromQuery] PaginationParameters page)
     {

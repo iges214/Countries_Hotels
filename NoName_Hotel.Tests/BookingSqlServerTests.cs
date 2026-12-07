@@ -12,7 +12,7 @@ public sealed class BookingSqlServerTests
 {
     private static DateOnly Day => DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
     private const string Route = "/api/v1/branches/1/bookings";
-    private static CreateBookingDto Request() => new(1, Day, Day.AddDays(2), 2, RoomIds: [1], RequestId: Guid.NewGuid(), ExpectedTotal: 200m);
+    private static CreateBookingDto Request() => new(1, Day, Day.AddDays(2), 2, Adults: 2, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid(), ExpectedTotal: 200m);
 
     [Fact]
     public async Task Concurrent_SQL_retries_and_host_restart_return_one_durable_booking()
@@ -41,7 +41,7 @@ public sealed class BookingSqlServerTests
         Assert.Equal(id, retry.Id);
         var lookup = await owner.GetFromJsonAsync<GetBookingDto>($"{Route}/requests/{input.RequestId}");
         Assert.Equal(id, lookup!.Id);
-        await HttpAssertions.ProblemAsync(await owner.PostAsJsonAsync(Route, input with { Guests = 1 }), HttpStatusCode.Conflict,
+        await HttpAssertions.ProblemAsync(await owner.PostAsJsonAsync(Route, input with { Guests = 1, Adults = 1 }), HttpStatusCode.Conflict,
             "This request identifier was already used for different booking details.");
     }
 
@@ -53,9 +53,9 @@ public sealed class BookingSqlServerTests
         using var owner = app.AuthenticatedClient();
         var booking = await (await owner.PostAsJsonAsync(Route, Request())).ReadSuccessAsync<GetBookingDto>();
         Assert.Equal(8, booking.RowVersion.Length);
-        var change = new UpdateBookingDto(Day, Day.AddDays(3), 2, RoomIds: [1], RowVersion: booking.RowVersion);
+        var change = new UpdateBookingDto(Day, Day.AddDays(3), 2, Adults: 2, Children: 0, RoomIds: [1], RowVersion: booking.RowVersion);
         using var second = app.AuthenticatedClient();
-        var replies = await Task.WhenAll(owner.PutAsJsonAsync($"{Route}/{booking.Id}", change), second.PutAsJsonAsync($"{Route}/{booking.Id}", change with { Guests = 1 }));
+        var replies = await Task.WhenAll(owner.PutAsJsonAsync($"{Route}/{booking.Id}", change), second.PutAsJsonAsync($"{Route}/{booking.Id}", change with { Guests = 1, Adults = 1 }));
         try
         {
             var saved = await Assert.Single(replies, reply => reply.StatusCode == HttpStatusCode.OK).ReadSuccessAsync<GetBookingDto>();

@@ -53,50 +53,6 @@ public static class ApprovedReservationPolicies
     }
 }
 
-/// <summary>Each row is an immutable published version. Later effective versions supersede earlier ones.</summary>
-public sealed class ReservationPolicyVersion
-{
-    public Guid Id { get; private set; } = Guid.NewGuid();
-    public string PolicyKey { get; private set; } = "";
-    public int Version { get; private set; }
-    public RoomCategory Category { get; private set; }
-    public DateTimeOffset EffectiveFromUtc { get; private set; }
-    public DateTimeOffset PublishedAtUtc { get; private set; }
-    public string PublishedBy { get; private set; } = "";
-    public string RulesJson { get; private set; } = "";
-    public ReservationPolicyRules Rules() => JsonSerializer.Deserialize<ReservationPolicyRules>(RulesJson)!;
-    private ReservationPolicyVersion() { }
-    public static ReservationPolicyVersion Publish(RoomCategory category, int version, ReservationPolicyRules rules,
-        DateTimeOffset effectiveFrom, DateTimeOffset publishedAt, string actor)
-    {
-        _ = ApprovedReservationPolicies.Resolve(category); rules.Validate();
-        if (version < 1 || string.IsNullOrWhiteSpace(actor) || effectiveFrom < publishedAt)
-            throw new ArgumentException("Publication requires an actor, version and nonretroactive effective date.");
-        return new() { PolicyKey = "Accommodation." + category, Category = category, Version = version,
-            RulesJson = JsonSerializer.Serialize(rules), EffectiveFromUtc = effectiveFrom, PublishedAtUtc = publishedAt, PublishedBy = actor };
-    }
-}
-
-public sealed class ReservationItemSnapshot
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid ItemId { get; set; }
-    public int Version { get; set; } = 1;
-    public Guid PolicyVersionId { get; set; }
-    public RoomCategory Category { get; set; }
-    public bool IsTwinRoom { get; set; }
-    public bool IsHoneymoonSuite { get; set; }
-    public decimal NightlyRate { get; set; }
-    public string CurrencyCode { get; set; } = "NGN";
-    public DateOnly OriginalArrival { get; set; }
-    public DateOnly OriginalDeparture { get; set; }
-    public string RulesJson { get; set; } = "";
-    public string TermsVersion { get; set; } = "";
-    public string DisclaimerVersion { get; set; } = "";
-    public DateTimeOffset AcceptedAtUtc { get; set; }
-    public Guid? PreviousSnapshotId { get; set; }
-}
-
 public static class PolicyCalculations
 {
     public static (Money Retained, Money Waived) PrepaidNoShow(Money accommodationValue, Money allocatedPaid)
