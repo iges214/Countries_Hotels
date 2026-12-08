@@ -35,9 +35,11 @@ public class GuestAccountTests
         Assert.Equal(new[] { 31, 32 }, bookings.Select(b => b.Id).Order().ToArray());
         Assert.True(bookings.Single(b => b.Id == 31).IsCheckedIn);
         Assert.True(bookings.Single(b => b.Id == 32).IsCheckedOut);
-        Assert.Equal(HttpStatusCode.Conflict, (await guest.PostAsync("/api/v1/branches/1/bookings/31/cancel", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await guest.PutAsJsonAsync("/api/v1/branches/1/bookings/31",
-            new UpdateBookingDto(today, today.AddDays(3), 2, 1, [1]))).StatusCode);
+        await HttpAssertions.ProblemAsync(await guest.PostAsync("/api/v1/branches/1/bookings/31/cancel", null), HttpStatusCode.Conflict,
+            "A checked-in or completed stay cannot be confirmed or cancelled. Record checkout to end the stay.");
+        await HttpAssertions.ProblemAsync(await guest.PutAsJsonAsync("/api/v1/branches/1/bookings/31",
+            new UpdateBookingDto(today, today.AddDays(3), 2, 1, [1], RowVersion: bookings.Single(b => b.Id == 31).RowVersion)), HttpStatusCode.Conflict,
+            "A checked-in or completed stay cannot be modified.");
 
         using var anonymous = app.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/account/bookings")).StatusCode);

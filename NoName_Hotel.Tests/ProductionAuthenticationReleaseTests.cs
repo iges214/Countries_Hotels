@@ -7,26 +7,25 @@ using Xunit.Abstractions;
 
 namespace NoName_Hotel.Tests;
 
-// All connections are hardcoded fresh LocalDB fixtures. Never accept an app or
-// hosting connection string. Production SQL is only read as local file text.
+// Connections are issued only by the loopback/LocalDB test database factory.
+// Release scripts are versioned test assets; no production connection is used.
 public sealed class ProductionAuthenticationReleaseTests(ITestOutputHelper output)
 {
     private const string Baseline = "20261123154033_EmailVerificationInfrastructure";
-    private static string DirectoryPath => Environment.GetEnvironmentVariable("IGES_AUTH_RELEASE_DIR")
-        ?? throw new InvalidOperationException("Set IGES_AUTH_RELEASE_DIR to the locally prepared release folder.");
-    private static string Script(string name) => File.ReadAllText(Path.Combine(DirectoryPath, "sql", name));
+    private static string Script(string name) => SqlTestDatabase.Script(name);
     private static string Configure(string script, string database) => script
-        .Replace("DECLARE @ExpectedDatabase sysname = N'db_ad1074_igeshoteldb';", $"DECLARE @ExpectedDatabase sysname = N'{database}';")
+        .Replace("DECLARE @ExpectedDatabase sysname = N'REPLACE_WITH_TEST_DATABASE_NAME';", $"DECLARE @ExpectedDatabase sysname = N'{database}';")
         .Replace("DECLARE @ConnectedToExpectedServerConfirmed bit = 0;", "DECLARE @ConnectedToExpectedServerConfirmed bit = 1;")
         .Replace("DECLARE @AllAccountWritersStopped bit = 0;", "DECLARE @AllAccountWritersStopped bit = 1;")
         .Replace("DECLARE @BackupConfirmed bit = 0;", "DECLARE @BackupConfirmed bit = 1;");
 
     private async Task<(NoName_hotel_DbContext Db, string Name)> Create()
     {
-        var name = "IGES_AuthRelease_Tests_" + Guid.NewGuid().ToString("N");
-        output.WriteLine("New isolated LocalDB retained for review: " + name);
+        var connection = SqlTestDatabase.NewConnection();
+        var name = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).InitialCatalog;
+        output.WriteLine("New isolated SQL test database: " + name);
         var db = new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>()
-            .UseSqlServer($"Server=(localdb)\\MSSQLLocalDB;Database={name};Integrated Security=True;TrustServerCertificate=True").Options);
+            .UseSqlServer(connection).Options);
         await db.Database.MigrateAsync(Baseline);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO dbo.AspNetUsers (Id,UserName,NormalizedUserName,Email,NormalizedEmail,EmailConfirmed,PasswordHash,SecurityStamp,ConcurrencyStamp,PhoneNumberConfirmed,TwoFactorEnabled,LockoutEnabled,AccessFailedCount,FirstName,LastName)
@@ -59,20 +58,21 @@ public sealed class ProductionAuthenticationReleaseTests(ITestOutputHelper outpu
         return JsonSerializer.Serialize(rows.Single());
     }
 
-    [LocalAuthSqlFact]
+    [Fact]
     public async Task Guarded_release_is_atomic_idempotent_and_preserves_active_policy_users_roles_bookings_and_sessions()
     {
         var fixture = await Create(); await using var db = fixture.Db;
         var before = await Fingerprint(db);
         var raw = Script("02-guarded-authentication-migration.sql");
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(raw)); // Wrong database and unconfirmed operator flags.
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(raw), 51200, "Wrong database");
         var configured = Configure(raw, fixture.Name);
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(configured.Replace("DECLARE @BackupConfirmed bit = 1;", "DECLARE @BackupConfirmed bit = 0;")));
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(configured.Replace("DECLARE @BackupConfirmed bit = 1;", "DECLARE @BackupConfirmed bit = 0;")), 51220, "verified backups");
         await db.Database.ExecuteSqlRawAsync(Configure(Script("01-read-only-preflight.sql"), fixture.Name));
         Assert.Equal(before, await Fingerprint(db));
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(Configure(Script("03-read-only-post-migration.sql"), fixture.Name)));
+        var postMigration = Configure(Script("03-read-only-post-migration.sql"), fixture.Name);
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(postMigration), 51209, "not applied");
         // A later DDL failure must roll back the earlier nullable column/tables/history.
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(configured.Replace("CREATE TABLE [dbo].[PasswordRecoveryStates]", "CREATE TABLE [dbo].[AspNetUsers]")));
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(configured.Replace("CREATE TABLE [dbo].[PasswordRecoveryStates]", "CREATE TABLE [dbo].[AspNetUsers]")), 2714, "already an object named");
         Assert.Equal(15, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(0, (await db.Database.SqlQueryRaw<int>("SELECT CASE WHEN COL_LENGTH('dbo.AspNetUsers','CredentialsChangedAtUtc') IS NULL THEN 0 ELSE 1 END AS Value").ToListAsync()).Single());
         Assert.Equal(before, await Fingerprint(db));
@@ -111,7 +111,17 @@ public sealed class ProductionAuthenticationReleaseTests(ITestOutputHelper outpu
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE dbo.PasswordRecoveryStates ALTER COLUMN GrantHash nvarchar(64) NULL");
         }
         var before = await Fingerprint(db);
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(Configure(Script("02-guarded-authentication-migration.sql"), fixture.Name)));
+        // Setup/file errors occur outside the assertion and must fail the test.
+        var script = Configure(Script("02-guarded-authentication-migration.sql"), fixture.Name);
+        var (number, message) = kind switch
+        {
+            "partial-schema" => (51208, "Partial authentication schema"),
+            "unknown-history" => (51204, "Unknown migration history"),
+            "inactive-policy" => (51207, "verification must already be active"),
+            "incompatible-schema" => (51210, "Schema mismatch"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(script), number, message);
         Assert.Equal(before, await Fingerprint(db));
     }
 

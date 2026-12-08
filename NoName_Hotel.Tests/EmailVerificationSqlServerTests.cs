@@ -19,24 +19,23 @@ public sealed class EmailVerificationSqlServerTests
     [Fact]
     public async Task Release_schema_script_is_atomic_guarded_idempotent_and_keeps_accounts_unchanged()
     {
-        if (Environment.GetEnvironmentVariable("IGES_VERIFICATION_SQL_TESTS") != "1") return;
-        var scriptPath = Environment.GetEnvironmentVariable("IGES_RELEASE_SCHEMA_SCRIPT");
-        if (string.IsNullOrWhiteSpace(scriptPath)) return;
-        var database = "NoNameHotel_EmailVerification_Tests_" + Guid.NewGuid().ToString("N");
+
+        var connection = SqlTestDatabase.NewConnection();
+        var database = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).InitialCatalog;
         await using var db = new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>()
-            .UseSqlServer($"Server=(localdb)\\MSSQLLocalDB;Database={database};Integrated Security=True;TrustServerCertificate=True").Options);
+            .UseSqlServer(connection).Options);
         await db.Database.MigrateAsync("20261104070132_BrowserSessionRenewal");
         // Seed/read only columns present in the historical migration-11 schema.
         // The current user model includes the later credential-change column.
         await db.Database.ExecuteSqlRawAsync("INSERT INTO dbo.AspNetUsers (Id,UserName,PasswordHash,SecurityStamp,ConcurrencyStamp,EmailConfirmed,PhoneNumberConfirmed,TwoFactorEnabled,LockoutEnabled,AccessFailedCount,FirstName,LastName) VALUES (N'release-legacy',N'release@example.test',N'release-password-marker',N'release-stamp',N'release-concurrency',0,0,0,1,0,N'Release',N'Test');");
-        var script = await File.ReadAllTextAsync(scriptPath);
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(script));
+        var script = SqlTestDatabase.Script("email-verification-schema.sql");
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(script), 51101, "wrong/unconfirmed target");
         var configured = Regex.Replace(script, @"DECLARE @ExpectedDatabase sysname = N'[^']*';",
             $"DECLARE @ExpectedDatabase sysname = N'{database}';")
             .Replace("DECLARE @AllAccountWritersStopped bit = 0;", "DECLARE @AllAccountWritersStopped bit = 1;");
         // Force a later DDL batch to fail. Earlier migrations and their history must roll back.
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(configured.Replace(
-            "CREATE TABLE [AccountEmailThrottles]", "CREATE TABLE [AspNetUsers]")));
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(configured.Replace(
+            "CREATE TABLE [AccountEmailThrottles]", "CREATE TABLE [AspNetUsers]")), 2714, "already an object named");
         Assert.Equal(11, (await db.Database.GetAppliedMigrationsAsync()).Count());
         await db.Database.ExecuteSqlRawAsync(configured);
         Assert.Equal(15, (await db.Database.GetAppliedMigrationsAsync()).Count());
@@ -54,10 +53,10 @@ public sealed class EmailVerificationSqlServerTests
     [Fact]
     public async Task Offline_activation_SQL_refuses_unconfirmed_inputs_and_never_reconfirms_new_users()
     {
-        if (Environment.GetEnvironmentVariable("IGES_VERIFICATION_SQL_TESTS") != "1") return;
-        var database = "NoNameHotel_EmailVerification_Tests_" + Guid.NewGuid().ToString("N");
+        var connection = SqlTestDatabase.NewConnection();
+        var database = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).InitialCatalog;
         var options = new DbContextOptionsBuilder<NoName_hotel_DbContext>()
-            .UseSqlServer($"Server=(localdb)\\MSSQLLocalDB;Database={database};Integrated Security=True;TrustServerCertificate=True").Options;
+            .UseSqlServer(connection).Options;
         await using var db = new NoName_hotel_DbContext(options);
         await db.Database.MigrateAsync();
         var legacy = new ApplicationUser { Id = "offline-admin", UserName = "offline@example.test",
@@ -66,15 +65,14 @@ public sealed class EmailVerificationSqlServerTests
         var role = await db.Roles.SingleAsync(r => r.Name == "Administrator");
         db.UserRoles.Add(new IdentityUserRole<string> { UserId = legacy.Id, RoleId = role.Id });
         await db.SaveChangesAsync();
-        var script = await File.ReadAllTextAsync(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-            "../../../../scripts/Activate-EmailVerification-Offline.sql")));
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(script));
+        var script = SqlTestDatabase.Script("activate-email-verification.sql");
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(script), 51001, "Wrong/unconfirmed database");
         var configured = script.Replace("DECLARE @ExpectedDatabase sysname = N'REPLACE_WITH_PRODUCTION_DATABASE_NAME';",
             $"DECLARE @ExpectedDatabase sysname = N'{database}';")
             .Replace("DECLARE @AllAccountWritersStopped bit = 0;", "DECLARE @AllAccountWritersStopped bit = 1;")
             .Replace("DECLARE @ExpectedExistingUserCount int = -1;", "DECLARE @ExpectedExistingUserCount int = 1;");
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(configured.Replace(
-            "DECLARE @ExpectedExistingUserCount int = 1;", "DECLARE @ExpectedExistingUserCount int = 2;")));
+        await SqlTestDatabase.RejectedAsync(() => db.Database.ExecuteSqlRawAsync(configured.Replace(
+            "DECLARE @ExpectedExistingUserCount int = 1;", "DECLARE @ExpectedExistingUserCount int = 2;")), 51006, "User count changed");
         Assert.Null((await db.Set<EmailVerificationState>().AsNoTracking().SingleAsync()).ActivatedAt);
         await db.Database.ExecuteSqlRawAsync(configured);
         var confirmed = await db.Users.AsNoTracking().SingleAsync(u => u.Id == legacy.Id);
@@ -93,11 +91,10 @@ public sealed class EmailVerificationSqlServerTests
     [Fact]
     public async Task Sql_server_migrations_and_activation_serialize_with_registration_and_never_rebackfill()
     {
-        // Opt-in local integration only: no environment-supplied connection string.
-        // A unique, separate LocalDB database is created and left for manual review.
-        if (Environment.GetEnvironmentVariable("IGES_VERIFICATION_SQL_TESTS") != "1") return;
-        var database = "NoNameHotel_EmailVerification_Tests_" + Guid.NewGuid().ToString("N");
-        var connection = $"Server=(localdb)\\MSSQLLocalDB;Database={database};Integrated Security=True;TrustServerCertificate=True";
+        // A fresh database on the isolated local test server; never app configuration.
+        var connection = SqlTestDatabase.NewConnection();
+        var database = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).InitialCatalog;
+
         using var root = new TestApplication(healthChecksUiEnabled: false);
         using var app = root.WithWebHostBuilder(builder =>
         {
@@ -173,7 +170,7 @@ public sealed class EmailVerificationSqlServerTests
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<NoName_hotel_DbContext>();
-            await Assert.ThrowsAnyAsync<Exception>(() => db.Database.MigrateAsync("20261121140530_BookingRequestIdentity"));
+            await SqlTestDatabase.RejectedAsync(() => db.Database.MigrateAsync("20261121140530_BookingRequestIdentity"), 51000, "Email verification is active");
             Assert.True((await scope.ServiceProvider.GetRequiredService<IEmailVerificationStore>().StatusAsync()).Active);
             // The later authentication migration has already been rolled back
             // before the active verification migration refuses its own Down.
