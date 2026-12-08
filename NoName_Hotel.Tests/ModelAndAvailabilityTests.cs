@@ -88,7 +88,7 @@ public class ModelAndAvailabilityTests
         using var db = new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>()
             .UseSqlServer("Server=unused;Database=unused;Integrated Security=True;TrustServerCertificate=True").Options);
         var migrations = db.Database.GetMigrations().ToList();
-        Assert.Equal(19, migrations.Count);
+        Assert.Equal(16, migrations.Count);
         Assert.Contains("20260923110457_FirstMigration", migrations);
         Assert.Contains("20261024162737_StabilizeBookingsAndIndexes", migrations);
         Assert.Contains("20261101124606_IgesBranchRoomsAndOfferings", migrations);
@@ -97,23 +97,14 @@ public class ModelAndAvailabilityTests
         Assert.Contains("20261104070132_BrowserSessionRenewal", migrations);
         Assert.Contains("20261121140530_BookingRequestIdentity", migrations);
         Assert.Contains("20261123154033_EmailVerificationInfrastructure", migrations);
-        Assert.Contains("20261129113058_AuthenticationRecoveryAndGoogle", migrations);
-        Assert.Contains("20261204224439_FinancialFoundation", migrations);
-        Assert.EndsWith("_RequirePaymentReservationLifecycle", migrations[^2]);
-        Assert.EndsWith("_SimplifyBookingFoundation", migrations.Last());
+        Assert.EndsWith("_AuthenticationRecoveryAndGoogle", migrations.Last());
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Equal("NoName_Hotel.Infrastructure", typeof(NoName_hotel_DbContext).Assembly.GetName().Name);
         var script = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().GenerateScript(
-            "20261024162737_StabilizeBookingsAndIndexes", migrations[^2], options: Microsoft.EntityFrameworkCore.Migrations.MigrationsSqlGenerationOptions.Idempotent);
+            "20261024162737_StabilizeBookingsAndIndexes", options: Microsoft.EntityFrameworkCore.Migrations.MigrationsSqlGenerationOptions.Idempotent);
         Assert.Contains("CREATE TABLE [Rooms]", script);
         Assert.Contains("CREATE TABLE [BookingRooms]", script);
         Assert.Contains("INSERT INTO dbo.Countries", script);
         Assert.DoesNotContain("DROP TABLE", script);
-        var portfolio = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().GenerateScript(migrations[^2], migrations.Last());
-        var drops = System.Text.RegularExpressions.Regex.Matches(portfolio, @"DROP TABLE \[(\w+)\]");
-        Assert.Equal(13, drops.Count);
-        var preflight = portfolio[..portfolio.IndexOf("DROP TABLE", StringComparison.Ordinal)];
-        foreach (System.Text.RegularExpressions.Match drop in drops)
-            Assert.Contains($"FROM [dbo].[{drop.Groups[1].Value}] WITH (TABLOCKX, HOLDLOCK)", preflight);
     }
 }

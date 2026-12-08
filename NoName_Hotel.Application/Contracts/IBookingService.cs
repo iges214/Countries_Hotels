@@ -13,8 +13,6 @@ namespace NoName_Hotel.Application.Contracts
         Task<Result> AdminCancelBookingAsync(int hotelId, int bookingId, CancellationToken cancellationToken = default);
         Task<Result> CancelBookingAsync(int hotelId, int bookingId, CancellationToken cancellationToken = default);
         Task<Result> AdminConfirmBookingAsync(int hotelId, int bookingId, CancellationToken cancellationToken = default);
-        Task<Result<GetBookingDto>> UpdatePlatinumAsync(int hotelId, int bookingId, UpdateBookingDto dto, CancellationToken cancellationToken);
-        Task<Result<GetBookingDto>> CreatePlatinumAsync(CreateBookingDto dto, string customerEmail, CancellationToken cancellationToken);
         Task<Result<GetBookingDto>> CreateBookingAsync(CreateBookingDto dto, CancellationToken cancellationToken = default);
         Task<Result<GetBookingDto>> GetBookingRequestAsync(int hotelId, Guid requestId, CancellationToken cancellationToken = default);
         Task<Result<GetBookingDto>> UpdateBookingAsync(int hotelId, int bookingId, UpdateBookingDto updateBookingDto, CancellationToken cancellationToken = default);

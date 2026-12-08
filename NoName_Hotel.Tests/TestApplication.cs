@@ -21,15 +21,12 @@ public sealed class TestApplication : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection connection;
     private readonly string? fileConnectionString;
-    private readonly string? sqlConnection;
     private readonly TimeProvider? clock;
     private readonly string environment;
     private readonly bool? healthChecksUiEnabled;
 
-    public TestApplication(TimeProvider? clock = null, string environment = "Development", bool? healthChecksUiEnabled = null, string? databasePath = null, string? sqlConnection = null)
+    public TestApplication(TimeProvider? clock = null, string environment = "Development", bool? healthChecksUiEnabled = null, string? databasePath = null)
     {
-        if (sqlConnection is not null) SqlTestDatabase.ValidateIssuedConnection(sqlConnection);
-        this.sqlConnection = sqlConnection;
         fileConnectionString = databasePath is null ? null : new SqliteConnectionStringBuilder
         {
             DataSource = databasePath, DefaultTimeout = 30
@@ -39,7 +36,6 @@ public sealed class TestApplication : WebApplicationFactory<Program>
         this.environment = environment;
         this.healthChecksUiEnabled = healthChecksUiEnabled;
         connection.Open();
-        SqliteCompatibilityInterceptor.Register(connection);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -70,12 +66,9 @@ public sealed class TestApplication : WebApplicationFactory<Program>
             services.AddScoped<NoName_hotel_DbContext>(_ =>
             {
                 var options = new DbContextOptionsBuilder<NoName_hotel_DbContext>();
-                if (sqlConnection is not null)
-                    return new NoName_hotel_DbContext(options.UseSqlServer(sqlConnection, sql => sql.EnableRetryOnFailure())
-                        .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
                 if (fileConnectionString is null) options.UseSqlite(connection);
                 else options.UseSqlite(fileConnectionString);
-                return new TestDbContext(options.AddInterceptors(SqliteCompatibilityInterceptor.Instance).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
+                return new TestDbContext(options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
             });
         });
     }
@@ -91,22 +84,11 @@ public sealed class TestApplication : WebApplicationFactory<Program>
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<NoName_hotel_DbContext>();
-        if (sqlConnection is null) await db.Database.EnsureCreatedAsync();
-        else await db.Database.MigrateAsync();
+        await db.Database.EnsureCreatedAsync();
         db.Users.AddRange(
             new ApplicationUser { Id = "guest", UserName = "guest@example.com" },
             new ApplicationUser { Id = "other", UserName = "other@example.com" });
-        if (sqlConnection is not null)
-        {
-            await db.SaveChangesAsync();
-            var hotel = new Hotel { Name = "Test Hotel", Address = "Abuja", CountryId = 1, Rating = 4, PerNightRate = 100m, TotalRooms = 2 };
-            db.Hotels.Add(hotel);
-            await db.SaveChangesAsync();
-            db.Rooms.AddRange(SeedRoom(0, hotel.Id, 100), SeedRoom(0, hotel.Id, 101));
-            await db.SaveChangesAsync();
-            return;
-        }
-        if (sqlConnection is null) db.Countries.Add(new Country { CountryId = 1, Name = "Nigeria", ShortName = "NG" });
+        db.Countries.Add(new Country { CountryId = 1, Name = "Nigeria", ShortName = "NG" });
         db.Hotels.Add(new Hotel
         {
             Id = 1, Name = "Test Hotel", Address = "Abuja", CountryId = 1, Rating = 4,

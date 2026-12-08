@@ -1,5 +1,4 @@
 using NoName_Hotel.Common.Enum;
-using NoName_Hotel.Domain.Finance;
 
 namespace NoName_Hotel.Domain.Entities.Models
 {
@@ -11,20 +10,7 @@ namespace NoName_Hotel.Domain.Entities.Models
         public required int HotelId { get; set; }
 
         public ApplicationUser? User { get; set; }
-        public required string? UserId { get; set; }
-        // Existing routes deliberately create Legacy bookings until the coordinated checkout phase.
-        public ReservationWorkflow Workflow { get; set; } = ReservationWorkflow.Legacy;
-        public ReservationLifecycle? Lifecycle { get; set; }
-        public Guid? GuestCheckoutId { get; set; }
-        public DateTimeOffset? HoldStartedAtUtc { get; private set; }
-        public DateTimeOffset? HoldExpiresAtUtc { get; private set; }
-        public void StartUnpaidHold(DateTimeOffset start)
-        {
-            if (Workflow != ReservationWorkflow.PaymentEnabled || HoldStartedAtUtc.HasValue)
-                throw new InvalidOperationException("Only a new payment reservation can start a hold, once.");
-            HoldStartedAtUtc = start; HoldExpiresAtUtc = start + ApprovedReservationPolicies.UnpaidHold;
-            Lifecycle = ReservationLifecycle.AwaitingPayment;
-        }
+        public required string UserId { get; set; }
 
         public DateOnly CheckIn { get; set; }
         public DateOnly CheckOut { get; set; }

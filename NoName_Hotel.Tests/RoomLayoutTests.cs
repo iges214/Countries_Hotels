@@ -56,7 +56,7 @@ public class RoomLayoutTests
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<NoName_hotel_DbContext>();
-        var vvip = TestApplication.SeedRoom(5, 1, 350); vvip.IsHoneymoonSuite = true; vvip.PerNightRate = 1000;
+        var vvip = TestApplication.SeedRoom(5, 1, 350); vvip.IsHoneymoonSuite = true;
         var platinum = TestApplication.SeedRoom(6, 1, 480); platinum.IsHoneymoonSuite = true; platinum.PerNightRate = 1000;
         db.Rooms.AddRange(TestApplication.SeedRoom(3, 1, 160), TestApplication.SeedRoom(4, 1, 200),
             vvip, platinum, TestApplication.SeedRoom(7, 1, 351));
@@ -79,17 +79,15 @@ public class RoomLayoutTests
         Assert.Equal(351, Assert.Single(standardVvip.Data).Number);
 
         using var guest = app.AuthenticatedClient();
-        var input = new CreateBookingDto(1, Start, Start.AddDays(2), 2, Adults: 2, Children: 0, RoomIds: [6], RequestId: Guid.NewGuid());
-        Assert.Equal(HttpStatusCode.Conflict, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", input)).StatusCode);
-        var response = await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", input with { RoomIds = [5] });
+        var response = await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 2, RoomIds: [6]));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var booking = (await response.ReadSuccessAsync<GetBookingDto>())!;
+        var booking = (await response.Content.ReadFromJsonAsync<GetBookingDto>())!;
         Assert.Equal(2000m, booking.TotalPrice);
         suites = (await publicClient.GetFromJsonAsync<PageResult<RoomDto>>($"/api/v1/branches/1/rooms?{Stay}&isHoneymoonSuite=true"))!;
-        Assert.Equal(480, Assert.Single(suites.Data).Number);
-        Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/5?{Stay}")).StatusCode);
+        Assert.Equal(350, Assert.Single(suites.Data).Number);
+        Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/6?{Stay}")).StatusCode);
         await guest.PostAsync($"/api/v1/branches/1/bookings/{booking.Id}/cancel", null);
-        Assert.Equal(HttpStatusCode.OK, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/5?{Stay}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/6?{Stay}")).StatusCode);
     }
 
     [Fact]
@@ -97,7 +95,7 @@ public class RoomLayoutTests
     {
         using var app = new TestApplication(); await app.SeedAsync(); await SeedLayouts(app);
         using var guest = app.AuthenticatedClient();
-        Assert.Equal(HttpStatusCode.OK, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 2, Adults: 2, Children: 0, RoomIds: [5], RequestId: Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 2, RoomIds: [5]))).StatusCode);
         using var admin = app.AuthenticatedClient("guest", "Administrator");
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync("/api/v1/branches/1/rooms/5", Details(350))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync("/api/v1/branches/1/rooms/5", Details(350, "Double", true))).StatusCode);

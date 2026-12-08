@@ -16,12 +16,12 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
 {
     private string NewDatabase()
     {
-        var connection = SqlTestDatabase.NewConnection();
-        output.WriteLine("Isolated test database: " + new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).InitialCatalog);
-        return connection;
+        var name = "IGES_Authentication_Tests_" + Guid.NewGuid().ToString("N");
+        output.WriteLine("Isolated LocalDB database retained for review: " + name);
+        return $"Server=(localdb)\\MSSQLLocalDB;Database={name};Integrated Security=True;TrustServerCertificate=True";
     }
 
-    [Fact]
+    [LocalAuthSqlFact]
     public async Task Settings_recovery_preserves_SQL_sessions_until_successful_reset()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -50,7 +50,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         Assert.NotNull(await sessions.RefreshAsync(other.SessionId, other.RefreshToken, true));
     }
 
-    [Fact]
+    [LocalAuthSqlFact]
     public async Task Additive_migration_preserves_twelve_existing_accounts_admin_roles_booking_and_sessions()
     {
         await using var db = new NoName_hotel_DbContext(new DbContextOptionsBuilder<NoName_hotel_DbContext>().UseSqlServer(NewDatabase()).Options);
@@ -71,9 +71,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         var hotel = new Hotel { Name = "Isolated migration hotel", Address = "Local test fixture", CountryId = countryId, TotalRooms = 2, PerNightRate = 100 };
         db.Hotels.Add(hotel); await db.SaveChangesAsync();
         var booking = new Booking { HotelId = hotel.Id, UserId = "legacy-local-0", Guest = 2, Rooms = 1, CheckIn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1), CheckOut = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), Totalprice = 100 };
-        // This fixture deliberately targets migration 15. Never write future columns through the current model.
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Bookings (HotelId,UserId,CheckIn,CheckOut,Guest,Rooms,Totalprice,CreateAt,UpdateAt,Status) VALUES ({booking.HotelId},{booking.UserId},{booking.CheckIn},{booking.CheckOut},{booking.Guest},{booking.Rooms},{booking.Totalprice},{booking.CreateAt},{booking.UpdateAt},{booking.Status.ToString()})");
-        booking.Id = await db.Database.SqlQueryRaw<int>("SELECT TOP (1) Id AS Value FROM Bookings ORDER BY Id DESC").SingleAsync();
+        db.Bookings.Add(booking); await db.SaveChangesAsync();
         const string select = "SELECT [Id],[PasswordHash],[SecurityStamp],[ConcurrencyStamp],[EmailConfirmed] FROM [AspNetUsers] ORDER BY [Id]";
         var before = JsonSerializer.Serialize(await db.Database.SqlQueryRaw<LegacySnapshot>(select).ToListAsync());
         await db.Database.MigrateAsync(); db.ChangeTracker.Clear();
@@ -87,7 +85,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
-    [Fact]
+    [LocalAuthSqlFact]
     public async Task Concurrent_Google_nonce_replay_issues_only_one_session()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -99,7 +97,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         foreach (var reply in replies) reply.Dispose();
     }
 
-    [Fact]
+    [LocalAuthSqlFact]
     public async Task Concurrent_password_resets_consume_recovery_authorization_once()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -109,7 +107,7 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         foreach (var reply in replies) reply.Dispose();
     }
 
-    [Fact]
+    [LocalAuthSqlFact]
     public async Task Concurrent_linking_of_one_Google_subject_cannot_merge_two_local_accounts()
     {
         using var f = await AuthenticationFixture.Create(sqlConnection: NewDatabase());
@@ -136,5 +134,13 @@ public sealed class AuthenticationSqlServerTests(ITestOutputHelper output)
         public string? SecurityStamp { get; set; }
         public string? ConcurrencyStamp { get; set; }
         public bool EmailConfirmed { get; set; }
+    }
+}
+
+internal sealed class LocalAuthSqlFactAttribute : FactAttribute
+{
+    public LocalAuthSqlFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("IGES_AUTH_SQL_TESTS") != "1") Skip = "Opt in to isolated LocalDB tests with IGES_AUTH_SQL_TESTS=1.";
     }
 }

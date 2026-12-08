@@ -8,9 +8,9 @@ namespace NoName_Hotel.Application.DTO.BookingsDto
         [Range(1, 10)] int Guests,
         [Range(1, 100)] int Rooms = 1,
         int[]? RoomIds = null,
-        [Required, MinLength(8), MaxLength(8)] byte[]? RowVersion = null,
-        int? Adults = null,
-        int? Children = null) : IValidatableObject
+        [Required, MinLength(8), MaxLength(8)] byte[]? RowVersion = null
+
+    ) : IValidatableObject
     {
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {

@@ -10,9 +10,7 @@ namespace NoName_Hotel.Application.DTO.BookingsDto;
      [Range(1, 100)] int Rooms = 1,
         int[]? RoomIds = null,
         [Required] Guid? RequestId = null,
-        [Range(typeof(decimal), "0.01", "9999999999999999.99")] decimal? ExpectedTotal = null,
-        int? Adults = null,
-        int? Children = null) : IValidatableObject
+        [Range(typeof(decimal), "0.01", "9999999999999999.99")] decimal? ExpectedTotal = null) : IValidatableObject
     {
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {

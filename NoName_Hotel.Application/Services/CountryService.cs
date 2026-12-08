@@ -113,10 +113,6 @@ namespace NoName_Hotel.Application.Services
                     return Result.NotFound(new Error(ErrorCodes.NotFound, $"Country '{id}' was not found."));
                 }
 
-                var branchIds = context.Query<Hotel>().Where(h => h.CountryId == id).Select(h => h.Id);
-                if (await context.Query<NoName_Hotel.Domain.Finance.FinancialAuditEvent>().AnyAsync(a => branchIds.Contains(a.HotelId))
-                    || await context.Query<Booking>().AnyAsync(b => branchIds.Contains(b.HotelId)))
-                    return Result.Failure(new Error(ErrorCodes.Conflict, "A country with reservation or retained financial history cannot be deleted. Deactivate its branches instead."));
                 context.Remove(country);
                 await context.SaveChangesAsync();
 

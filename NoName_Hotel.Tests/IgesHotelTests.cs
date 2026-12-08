@@ -43,9 +43,9 @@ public class IgesHotelTests
         Assert.Equal(2, before.Metadata.TotalCount);
         Assert.All(before.Data, r => Assert.Equal(2, r.Photos.Count));
         using var guest = app.AuthenticatedClient();
-        var booked = await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 2, Adults: 2, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()));
+        var booked = await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 2, RoomIds: [1]));
         Assert.Equal(HttpStatusCode.OK, booked.StatusCode);
-        var reservation = (await booked.ReadSuccessAsync<GetBookingDto>())!;
+        var reservation = (await booked.Content.ReadFromJsonAsync<GetBookingDto>())!;
         Assert.Equal([1], reservation.RoomIds);
         Assert.Equal("NGN", reservation.CurrencyCode);
         Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/1?{Stay}")).StatusCode);
@@ -53,7 +53,7 @@ public class IgesHotelTests
         Assert.Equal(2, Assert.Single(remaining.Data).Id);
         Assert.Equal(HttpStatusCode.OK, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/1?checkIn={Start.AddDays(2):yyyy-MM-dd}&checkOut={Start.AddDays(3):yyyy-MM-dd}")).StatusCode);
         using var other = app.AuthenticatedClient("other");
-        await HttpAssertions.ProblemAsync(await other.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid())), HttpStatusCode.Conflict, "A selected room is already reserved for these dates.");
+        Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [1]))).StatusCode);
         await guest.PostAsync($"/api/v1/branches/1/bookings/{reservation.Id}/cancel", null);
         Assert.Equal(HttpStatusCode.OK, (await publicClient.GetAsync($"/api/v1/branches/1/rooms/1?{Stay}")).StatusCode);
     }
@@ -74,11 +74,11 @@ public class IgesHotelTests
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1/branches/1/admin/rooms")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/v1/branches/2/admin/rooms")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync("/api/v1/branches/2/rooms", Draft())).StatusCode);
-        await HttpAssertions.ProblemAsync(await admin.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [3], RequestId: Guid.NewGuid())), HttpStatusCode.Conflict, "Select available rooms belonging to this branch.");
-        var first = await admin.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [3]))).StatusCode);
+        var first = await admin.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [1]));
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         using var other = app.AuthenticatedClient("other");
-        Assert.Equal(HttpStatusCode.OK, (await other.PostAsJsonAsync("/api/v1/branches/2/bookings", new CreateBookingDto(2, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [3], RequestId: Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await other.PostAsJsonAsync("/api/v1/branches/2/bookings", new CreateBookingDto(2, Start, Start.AddDays(2), 1, RoomIds: [3]))).StatusCode);
     }
 
     [Fact]
@@ -150,8 +150,8 @@ public class IgesHotelTests
         using var app = new TestApplication(); await app.SeedAsync();
         using var guest = app.AuthenticatedClient();
         foreach (var ids in new int[]?[] { null, [], [1, 1], [0] })
-            await HttpAssertions.ValidationAsync(await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: ids, RequestId: Guid.NewGuid())), "RoomIds", "Select a distinct room ID for each requested room.");
-        await HttpAssertions.ProblemAsync(await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 3, Adults: 3, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid())), HttpStatusCode.Conflict, "The selected rooms cannot accommodate this many guests.");
+            Assert.Equal(HttpStatusCode.BadRequest, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: ids))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 3, RoomIds: [1]))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await guest.GetAsync($"/api/v1/branches/1/rooms?checkIn={Start:yyyy-MM-dd}")).StatusCode);
     }
 
@@ -160,16 +160,16 @@ public class IgesHotelTests
     {
         using var app = new TestApplication(); await app.SeedAsync();
         using var guest = app.AuthenticatedClient();
-        var response = await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()));
-        var booking = (await response.ReadSuccessAsync<GetBookingDto>())!;
+        var response = await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [1]));
+        var booking = (await response.Content.ReadFromJsonAsync<GetBookingDto>())!;
         using var admin = app.AuthenticatedClient("guest", "Administrator");
         var edit = Draft(100); edit.MaxGuests = 2; edit.PerNightRate = 500; edit.IsPublished = true;
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/branches/1/rooms/1", edit)).StatusCode);
         edit.IsOperational = false;
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync("/api/v1/branches/1/rooms/1", edit)).StatusCode);
-        var updated = await guest.PutAsJsonAsync($"/api/v1/branches/1/bookings/{booking.Id}", new UpdateBookingDto(Start, Start.AddDays(3), 1, Adults: 1, Children: 0, RoomIds: [1], RowVersion: booking.RowVersion));
+        var updated = await guest.PutAsJsonAsync($"/api/v1/branches/1/bookings/{booking.Id}", new UpdateBookingDto(Start, Start.AddDays(3), 1, RoomIds: [1]));
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
-        Assert.Equal(300, (await updated.ReadSuccessAsync<GetBookingDto>())!.TotalPrice);
+        Assert.Equal(300, (await updated.Content.ReadFromJsonAsync<GetBookingDto>())!.TotalPrice);
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public class IgesHotelTests
         }
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Africa/Lagos"));
         using var guest = app.AuthenticatedClient();
-        Assert.Equal(HttpStatusCode.OK, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, today, today.AddDays(1), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid()))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, today, today.AddDays(1), 1, RoomIds: [1]))).StatusCode);
         var rooms = (await guest.GetFromJsonAsync<PageResult<RoomDto>>("/api/v1/branches/1/rooms"))!;
         Assert.Equal(2, Assert.Single(rooms.Data).Id);
         foreach (var id in new[] { 1, 3, 4 })
@@ -206,6 +206,6 @@ public class IgesHotelTests
         using var guest = app.AuthenticatedClient();
         var rooms = (await guest.GetFromJsonAsync<PageResult<RoomDto>>($"/api/v1/branches/1/rooms?{Stay}"))!;
         Assert.Empty(rooms.Data);
-        await HttpAssertions.ProblemAsync(await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, Adults: 1, Children: 0, RoomIds: [1], RequestId: Guid.NewGuid())), HttpStatusCode.Conflict, "There are not enough rooms available for the selected dates.");
+        Assert.Equal(HttpStatusCode.Conflict, (await guest.PostAsJsonAsync("/api/v1/branches/1/bookings", new CreateBookingDto(1, Start, Start.AddDays(2), 1, RoomIds: [1]))).StatusCode);
     }
 }

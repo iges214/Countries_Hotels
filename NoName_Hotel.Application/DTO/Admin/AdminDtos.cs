@@ -4,10 +4,10 @@ using NoName_Hotel.Application.DTO.Offerings;
 namespace NoName_Hotel.Application.DTO.Admin;
 
 public record AdminAccessDto(string Id, string FirstName, string LastName, string Email, bool IsSystemAdministrator, int[] BranchIds);
-public record AdminRoomAssignment(int RoomId, int Number, string Category, string BedType, int MaxGuests, int? Guests, decimal NightlyRate, int? Adults = null, int? Children = null);
+public record AdminRoomAssignment(int RoomId, int Number, string Category, string BedType, int MaxGuests, int? Guests, decimal NightlyRate);
 public record AdminBookingDto(int Id, int HotelId, string GuestName, string GuestEmail, DateOnly CheckIn, DateOnly CheckOut,
     int Guests, int Rooms, decimal TotalPrice, string CurrencyCode, string Status, DateTime CreateAt, DateTime? UpdateAt,
-    DateTime? ActualCheckInAt, DateTime? ActualCheckOutAt, DateTime ExpectedCheckoutAt, List<AdminRoomAssignment> Assignments, byte[] RowVersion);
+    DateTime? ActualCheckInAt, DateTime? ActualCheckOutAt, DateTime ExpectedCheckoutAt, List<AdminRoomAssignment> Assignments);
 public record RoomGuestInput(int RoomId, [Range(0, 10)] int Guests);
 public class CheckInDto
 {

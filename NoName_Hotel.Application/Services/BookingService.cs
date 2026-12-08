@@ -1,4 +1,3 @@
-using NoName_Hotel.Domain.Finance;
 using AutoMapper;
 using AutoMapper.QueryableExtensions;
 using Microsoft.EntityFrameworkCore;
@@ -19,69 +18,36 @@ using System.Security.Cryptography;
 using System.Text.Json;
 namespace NoName_Hotel.Application.Services;
 public class BookingService(IHotelRepository db, IUserServices users, IMapper mapper,
-    ILogger<BookingService> logger, IFinancialPermissions permissions, IEmailVerificationStore verification) : IBookingService
+    ILogger<BookingService> logger) : IBookingService
 {
-    public Task<Result<GetBookingDto>> CreateBookingAsync(CreateBookingDto dto, CancellationToken cancellationToken = default) =>
-        CreateAsync(dto, null, cancellationToken);
-
-    public Task<Result<GetBookingDto>> CreatePlatinumAsync(CreateBookingDto dto, string customerEmail, CancellationToken cancellationToken) =>
-        CreateAsync(dto, customerEmail ?? "", cancellationToken);
-
-    private async Task<Result<GetBookingDto>> CreateAsync(CreateBookingDto dto, string? customerEmail, CancellationToken cancellationToken)
+    public async Task<Result<GetBookingDto>> CreateBookingAsync(CreateBookingDto dto, CancellationToken cancellationToken = default)
     {
         var errors = DtoValidation.Errors(dto);
         if (errors.Length > 0) return Result<GetBookingDto>.BadRequest(errors);
         if (string.IsNullOrWhiteSpace(users.UserId))
             return Result<GetBookingDto>.Failure(new Error(ErrorCodes.Forbid, "A user account is required."));
-        bool management = customerEmail is not null;
-        // Version 8 is reserved for staff operations; public UUIDs keep their existing lookup identity.
-        var key = dto.RequestId!.Value;
-        if (management)
-        {
-            var digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { actor = users.UserId, dto.HotelId, key }));
-            digest[6] = (byte)((digest[6] & 15) | 0x80);
-            digest[8] = (byte)((digest[8] & 63) | 0x80);
-            key = new Guid(digest.AsSpan(0, 16), bigEndian: true);
-        }
         var requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             dto.HotelId, dto.CheckIn, dto.CheckOut, dto.Guests, dto.Rooms,
             RoomIds = dto.RoomIds!.Order().ToArray(),
             ExpectedTotal = dto.ExpectedTotal?.ToString("0.00", CultureInfo.InvariantCulture)
         })));
-        if (dto.Adults.HasValue || dto.Children.HasValue || management)
-            requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { requestHash, dto.Adults, dto.Children, management })));
         var result = await db.ExecuteSerializableAsync(async () =>
         {
-            var owner = users.UserId;
-            if (management)
-            {
-                if (!await permissions.AllowsAsync(dto.HotelId, FinancialPermission.ManagePlatinum, cancellationToken))
-                    return BookingFailure(ErrorCodes.Forbid, "Platinum management permission is required for this branch.");
-                var email = customerEmail!.Trim().ToUpperInvariant();
-                var customer = await db.Query<ApplicationUser>().SingleOrDefaultAsync(u => u.NormalizedEmail == email, cancellationToken);
-                if (customer is null || !await EligibleCustomer(customer, cancellationToken))
-                    return BookingFailure(ErrorCodes.Validation, "Select an available registered customer.");
-                owner = customer.Id;
-            }
-            if (!await db.LockBookingUserAsync(owner, cancellationToken))
+            if (!await db.LockBookingUserAsync(users.UserId, cancellationToken))
                 return BookingFailure(ErrorCodes.Forbid, "A user account is required.");
             var previous = await db.Query<Booking>().Include(b => b.Hotel).Include(b => b.RoomReservations)
-                .FirstOrDefaultAsync(b => (b.UserId == owner || (management && b.HotelId == dto.HotelId)) && b.ClientRequestId == key, cancellationToken);
+                .FirstOrDefaultAsync(b => b.UserId == users.UserId && b.ClientRequestId == dto.RequestId, cancellationToken);
             if (previous is not null)
-                return previous.UserId == owner && previous.CreateRequestHash == requestHash
+                return previous.CreateRequestHash == requestHash
                     ? Result<GetBookingDto>.Success(mapper.Map<GetBookingDto>(previous))
                     : BookingFailure(ErrorCodes.Conflict, "This request identifier was already used for different booking details.");
-            if (!management && key.Version == 8)
-                return BookingFailure(ErrorCodes.Validation, "Use a customer booking request identifier.");
             var hotel = await db.LockBranchAsync(dto.HotelId, cancellationToken);
             if (hotel is null) return BookingFailure(ErrorCodes.NotFound, "Hotel not found.");
             if (!hotel.IsActive) return BookingFailure(ErrorCodes.Conflict, "This branch is not accepting new reservations.");
             var selection = await SelectRooms(hotel, dto.RoomIds!, dto.CheckIn, dto.CheckOut, dto.Guests, cancellationToken: cancellationToken);
             if (selection.Error is not null) return BookingFailure(ErrorCodes.Conflict, selection.Error);
-            var restriction = RoomEligibility.Validate(selection.Rooms, dto.Guests, dto.Adults, dto.Children, management);
-            if (restriction is not null) return BookingFailure(ErrorCodes.Conflict, restriction);
-            var conflict = await CheckAvailability(hotel, dto.CheckIn, dto.CheckOut, dto.Rooms, owner, cancellationToken: cancellationToken);
+            var conflict = await CheckAvailability(hotel, dto.CheckIn, dto.CheckOut, dto.Rooms, cancellationToken: cancellationToken);
             if (conflict is not null) return BookingFailure(ErrorCodes.Conflict, conflict);
             var total = selection.Rooms.Sum(r => r.PerNightRate) * (dto.CheckOut.DayNumber - dto.CheckIn.DayNumber);
             if (total <= 0 || total > 9999999999999999.99m)
@@ -89,22 +55,14 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
             if (dto.ExpectedTotal.HasValue && dto.ExpectedTotal != total)
                 return BookingFailure(ErrorCodes.Conflict, "Room rates changed. Review the current total before submitting a new request.");
             var booking = mapper.Map<Booking>(dto);
-            booking.UserId = owner;
+            booking.UserId = users.UserId;
             booking.Hotel = hotel;
             booking.Totalprice = total;
-            booking.ClientRequestId = key;
+            booking.ClientRequestId = dto.RequestId;
             booking.CreateRequestHash = requestHash;
             booking.RoomReservations = selection.Rooms.Select(r => new BookingRoom { RoomId = r.Id, NightlyRate = r.PerNightRate }).ToList();
-            RoomEligibility.Assign(booking.RoomReservations, selection.Rooms, dto.Adults!.Value, dto.Children!.Value);
             db.Add(booking);
             await db.SaveChangesAsync(cancellationToken);
-            if (management)
-            {
-                db.Add(FinancialAudit.Create(hotel.Id, users.UserId, FinancialAuditAction.AutomatedAction,
-                    "PlatinumReservation", booking.Id.ToString(CultureInfo.InvariantCulture), key.ToString(),
-                    DateTimeOffset.UtcNow, "Management created a Platinum reservation for its registered owner."));
-                await db.SaveChangesAsync(cancellationToken);
-            }
             return Result<GetBookingDto>.Success(mapper.Map<GetBookingDto>(booking));
         }, cancellationToken);
         if (result.IsSuccess) logger.LogInformation("Resolved booking request {RequestId} as booking {BookingId} for branch {HotelId} and user {UserId}",
@@ -118,17 +76,7 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
         return booking is null ? BookingFailure(ErrorCodes.NotFound, "Booking request not found.") : Result<GetBookingDto>.Success(booking);
     }
 
-    private async Task<bool> EligibleCustomer(ApplicationUser customer, CancellationToken cancellationToken) =>
-        !(customer.LockoutEnabled && customer.LockoutEnd > DateTimeOffset.UtcNow)
-        && (customer.EmailConfirmed || !(await verification.StatusAsync(cancellationToken)).Active);
-
-    public Task<Result<GetBookingDto>> UpdateBookingAsync(int hotelId, int bookingId, UpdateBookingDto dto, CancellationToken cancellationToken = default) =>
-        UpdateAsync(hotelId, bookingId, dto, false, cancellationToken);
-
-    public Task<Result<GetBookingDto>> UpdatePlatinumAsync(int hotelId, int bookingId, UpdateBookingDto dto, CancellationToken cancellationToken) =>
-        UpdateAsync(hotelId, bookingId, dto, true, cancellationToken);
-
-    private async Task<Result<GetBookingDto>> UpdateAsync(int hotelId, int bookingId, UpdateBookingDto dto, bool management, CancellationToken cancellationToken)
+    public async Task<Result<GetBookingDto>> UpdateBookingAsync(int hotelId, int bookingId, UpdateBookingDto dto, CancellationToken cancellationToken = default)
     {
         var errors = DtoValidation.Errors(dto);
         if (errors.Length > 0) return Result<GetBookingDto>.BadRequest(errors);
@@ -136,15 +84,9 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
         {
             var hotel = await db.LockBranchAsync(hotelId, cancellationToken);
             if (hotel is null) return BookingFailure(ErrorCodes.NotFound, "Hotel not found.");
-            if (management && !await permissions.AllowsAsync(hotelId, FinancialPermission.ManagePlatinum, cancellationToken))
-                return BookingFailure(ErrorCodes.Forbid, "Platinum management permission is required for this branch.");
-            var booking = await db.Query<Booking>().AsTracking().Include(b => b.RoomReservations).Include(b => b.User).FirstOrDefaultAsync(b =>
-                b.Id == bookingId && b.HotelId == hotelId && (management || b.UserId == users.UserId), cancellationToken);
+            var booking = await db.Query<Booking>().AsTracking().Include(b => b.RoomReservations).FirstOrDefaultAsync(b =>
+                b.Id == bookingId && b.HotelId == hotelId && b.UserId == users.UserId, cancellationToken);
             if (booking is null) return BookingFailure(ErrorCodes.NotFound, "Booking not found.");
-            if (booking.Workflow != NoName_Hotel.Domain.Finance.ReservationWorkflow.Legacy)
-                return BookingFailure(ErrorCodes.Conflict, "Payment-enabled reservations require the coordinated financial workflow.");
-            if (management && (booking.User is null || !await EligibleCustomer(booking.User, cancellationToken)))
-                return BookingFailure(ErrorCodes.Validation, "Select an available registered customer.");
             if (!booking.RowVersion.SequenceEqual(dto.RowVersion!))
                 return BookingFailure(ErrorCodes.Conflict, "This reservation changed since you opened it. Review its latest details before saving again.");
             if (booking.Status == BookingStatus.Cancelled)
@@ -153,9 +95,7 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
                 return BookingFailure(ErrorCodes.Conflict, "A checked-in or completed stay cannot be modified.");
             var selection = await SelectRooms(hotel, dto.RoomIds!, dto.CheckIn, dto.CheckOut, dto.Guests, bookingId, cancellationToken);
             if (selection.Error is not null) return BookingFailure(ErrorCodes.Conflict, selection.Error);
-            var restriction = RoomEligibility.Validate(selection.Rooms, dto.Guests, dto.Adults, dto.Children, management);
-            if (restriction is not null) return BookingFailure(ErrorCodes.Conflict, restriction);
-            var conflict = await CheckAvailability(hotel, dto.CheckIn, dto.CheckOut, dto.Rooms, booking.UserId!, bookingId, cancellationToken);
+            var conflict = await CheckAvailability(hotel, dto.CheckIn, dto.CheckOut, dto.Rooms, bookingId, cancellationToken);
             if (conflict is not null) return BookingFailure(ErrorCodes.Conflict, conflict);
             // Preserve quoted prices for rooms kept on the reservation.
             var rates = selection.Rooms.ToDictionary(r => r.Id, r =>
@@ -173,12 +113,7 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
             }
             foreach (var room in selection.Rooms.Where(r => !booking.RoomReservations.Any(a => a.RoomId == r.Id)))
                 booking.RoomReservations.Add(new BookingRoom { RoomId = room.Id, NightlyRate = rates[room.Id] });
-            RoomEligibility.Assign(booking.RoomReservations, selection.Rooms, dto.Adults!.Value, dto.Children!.Value);
             booking.UpdateAt = DateTime.UtcNow;
-            if (management)
-                db.Add(FinancialAudit.Create(hotelId, users.UserId, FinancialAuditAction.AutomatedAction,
-                    "PlatinumReservationChange", booking.Id.ToString(CultureInfo.InvariantCulture), Guid.NewGuid().ToString(),
-                    DateTimeOffset.UtcNow, "Management changed the registered customer's Platinum reservation."));
             await db.SaveChangesAsync(cancellationToken);
             return Result<GetBookingDto>.Success(mapper.Map<GetBookingDto>(booking));
         }, cancellationToken);
@@ -203,8 +138,6 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
             if (requireOwner) query = query.Where(b => b.UserId == users.UserId);
             var booking = await query.FirstOrDefaultAsync(cancellationToken);
             if (booking is null) return Result.NotFound(new Error(ErrorCodes.NotFound, "Booking not found."));
-            if (booking.Workflow != NoName_Hotel.Domain.Finance.ReservationWorkflow.Legacy)
-                return Result.Failure(new Error(ErrorCodes.Conflict, "Payment-enabled reservations require the coordinated financial workflow."));
             if (booking.Status == BookingStatus.Cancelled)
                 return Result.Failure(new Error(ErrorCodes.Conflict, "The booking is already cancelled."));
             if (booking.ActualCheckInAt.HasValue || booking.ActualCheckOutAt.HasValue)
@@ -217,12 +150,12 @@ public class BookingService(IHotelRepository db, IUserServices users, IMapper ma
         if (result.IsSuccess) logger.LogInformation("Changed booking {BookingId} status to {Status} for branch {HotelId} and user {UserId}", bookingId, status, hotelId, users.UserId);
         return result;
     }
-    private async Task<string?> CheckAvailability(Hotel hotel, DateOnly start, DateOnly end, int rooms, string owner, int? excluding = null, CancellationToken cancellationToken = default)
+    private async Task<string?> CheckAvailability(Hotel hotel, DateOnly start, DateOnly end, int rooms, int? excluding = null, CancellationToken cancellationToken = default)
     {
         var overlaps = await db.Query<Booking>().Where(b => b.HotelId == hotel.Id &&
             b.Status != BookingStatus.Cancelled && b.ActualCheckOutAt == null && b.Id != excluding &&
             b.CheckIn < end && b.CheckOut > start).ToListAsync(cancellationToken);
-        if (overlaps.Any(b => b.UserId == owner))
+        if (overlaps.Any(b => b.UserId == users.UserId))
             return "The selected dates overlap with another booking on this account.";
         var capacity = await db.Query<Room>().CountAsync(r => r.HotelId == hotel.Id && r.IsOperational, cancellationToken);
         return BookingAvailability.HasCapacity(capacity, rooms, start, end, overlaps)

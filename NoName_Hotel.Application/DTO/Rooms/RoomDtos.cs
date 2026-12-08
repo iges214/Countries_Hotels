@@ -33,7 +33,7 @@ public record RoomPhotoDto(int Id, string Kind, string Url, string Caption);
 public record RoomDto(int Id, int HotelId, int Number, string Category, int Floor,
     string Description, string BedType, string Amenities, int MaxGuests, decimal SizeSquareMetres,
     decimal PerNightRate, string CurrencyCode, bool IsPublished, bool IsOperational, List<RoomPhotoDto> Photos,
-    bool IsTwinRoom, bool IsHoneymoonSuite, NoName_Hotel.Domain.Finance.ReservationPolicyRules? Policy = null, bool? EligibleForPublicBooking = null);
+    bool IsTwinRoom, bool IsHoneymoonSuite);
 
 public class RoomSearch : IValidatableObject
 {
@@ -41,15 +41,10 @@ public class RoomSearch : IValidatableObject
     public DateOnly? CheckOut { get; set; }
     [EnumDataType(typeof(RoomCategory))] public RoomCategory? Category { get; set; }
     [Range(1, 10)] public int Guests { get; set; } = 1;
-    public int? Adults { get; set; }
-    public int? Children { get; set; }
-    public bool MultipleRooms { get; set; }
     public bool? IsTwinRoom { get; set; }
     public bool? IsHoneymoonSuite { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
-        if ((Adults.HasValue || Children.HasValue) && !Services.RoomEligibility.ValidCounts(Guests, Adults, Children))
-            yield return new ValidationResult("Adult and child counts must add up to the guest total.");
         if (CheckIn.HasValue != CheckOut.HasValue)
         {
             yield return new ValidationResult("Supply both checkIn and checkOut.");

@@ -3,23 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using NoName_Hotel.Domain.Entities.Models;
 using System.Reflection;
 using System.Reflection.Emit;
-using NoName_Hotel.Infrastructure.Data.Configuration;
 
 namespace NoName_Hotel.Infrastructure.Data
 {
     public class NoName_hotel_DbContext(DbContextOptions<NoName_hotel_DbContext> options) : IdentityDbContext<ApplicationUser>(options)
-    {
-        public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        {
-            FinancialPersistenceGuard.ValidateAsync(this, CancellationToken.None).GetAwaiter().GetResult();
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-        {
-            await FinancialPersistenceGuard.ValidateAsync(this, cancellationToken);
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        }
-        public DbSet<Country> Countries { get; set; }
+    { public DbSet<Country> Countries { get; set; }
         public DbSet<Hotel> Hotels { get; set; }
 
         public DbSet<ApiKey> ApiKeys { get; set; }
@@ -82,7 +70,6 @@ namespace NoName_Hotel.Infrastructure.Data
                 throttle.HasOne<ApplicationUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
             });
             builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
-            builder.ConfigureFinancialFoundation();
             builder.Entity<BrowserSession>(session =>
             {
                 session.ToTable("BrowserSessions");

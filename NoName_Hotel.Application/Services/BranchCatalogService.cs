@@ -29,7 +29,7 @@ public sealed class BranchCatalogService(IHotelRepository repo) : IBranchCatalog
         var overlaps = await repo.Query<Booking>().Where(b => b.HotelId == branch.Id &&
             b.Status != BookingStatus.Cancelled && b.ActualCheckOutAt == null && b.CheckIn < end && b.CheckOut > start).ToListAsync();
         var capacity = await repo.Query<Room>().CountAsync(r => r.HotelId == branch.Id && r.IsOperational);
-        var query = repo.Query<Room>().Where(r => r.HotelId == branch.Id && r.IsPublished && r.IsOperational && r.MaxGuests >= (search.MultipleRooms ? 1 : search.Guests));
+        var query = repo.Query<Room>().Where(r => r.HotelId == branch.Id && r.IsPublished && r.IsOperational && r.MaxGuests >= search.Guests);
         // Historical reservations have no room assignments. They still consume branch capacity.
         if (!BookingAvailability.HasCapacity(capacity, 1, start, end, overlaps)) return query.Where(r => false);
         var today = BranchClock.Today(branch);
@@ -61,7 +61,7 @@ public sealed class BranchCatalogService(IHotelRepository repo) : IBranchCatalog
         if (branch is null || !branch.IsActive) return Fail<PageResult<RoomDto>>(ErrorCodes.NotFound, "Branch not found.");
         if (search.CheckIn < BranchClock.Today(branch)) return Fail<PageResult<RoomDto>>(ErrorCodes.Validation, "Check-in cannot be in the past in this branch.");
         var query = await AvailableRooms(branch, search);
-        return Result<PageResult<RoomDto>>.Success(await RoomPage(query, page, branch.CurrencyCode, search));
+        return Result<PageResult<RoomDto>>.Success(await RoomPage(query, page, branch.CurrencyCode));
     }
 
     public async Task<Result<RoomDto>> GetPublicRoom(int hotelId, int roomId, RoomSearch search)
@@ -73,7 +73,7 @@ public sealed class BranchCatalogService(IHotelRepository repo) : IBranchCatalog
         if (search.CheckIn < BranchClock.Today(branch)) return Fail<RoomDto>(ErrorCodes.Validation, "Check-in cannot be in the past in this branch.");
         var query = await AvailableRooms(branch, search);
         var room = await query.Include(r => r.Photos).FirstOrDefaultAsync(r => r.Id == roomId);
-        return room is null ? Fail<RoomDto>(ErrorCodes.NotFound, "Room is not available for this stay.") : Result<RoomDto>.Success(ToDto(room, branch.CurrencyCode, search));
+        return room is null ? Fail<RoomDto>(ErrorCodes.NotFound, "Room is not available for this stay.") : Result<RoomDto>.Success(ToDto(room, branch.CurrencyCode));
     }
 
     public async Task<Result<PageResult<RoomDto>>> GetAdminRooms(int hotelId, PaginationParameters page)
@@ -83,10 +83,10 @@ public sealed class BranchCatalogService(IHotelRepository repo) : IBranchCatalog
             Result<PageResult<RoomDto>>.Success(await RoomPage(repo.Query<Room>().Where(r => r.HotelId == hotelId), page, branch.CurrencyCode));
     }
 
-    private static async Task<PageResult<RoomDto>> RoomPage(IQueryable<Room> query, PaginationParameters page, string currency, RoomSearch? search = null)
+    private static async Task<PageResult<RoomDto>> RoomPage(IQueryable<Room> query, PaginationParameters page, string currency)
     {
         var result = await query.Include(r => r.Photos).OrderBy(r => r.Number).ThenBy(r => r.Id).ToPageResultAsync(page);
-        return new() { Data = result.Data.Select(r => ToDto(r, currency, search)).ToList(), Metadata = result.Metadata };
+        return new() { Data = result.Data.Select(r => ToDto(r, currency)).ToList(), Metadata = result.Metadata };
     }
 
     public async Task<Result<RoomDto>> SaveRoom(int hotelId, int? roomId, SaveRoomDto dto)
@@ -192,15 +192,10 @@ public sealed class BranchCatalogService(IHotelRepository repo) : IBranchCatalog
         repo.Remove(offering); await repo.SaveChangesAsync(); return Result.Success();
     }
 
-    private static RoomDto ToDto(Room r, string currency, RoomSearch? search = null)
-    {
-        var policy = RoomEligibility.Policy(r);
-        var category = RoomNumbering.CategoryFor(r.Number);
-        return new(r.Id, r.HotelId, r.Number, category?.ToString() ?? "Unknown", (int?)category ?? 0,
+    private static RoomDto ToDto(Room r, string currency) => new(r.Id, r.HotelId, r.Number, r.Category.ToString(), r.Floor,
         r.Description, r.BedType, r.Amenities, r.MaxGuests, r.SizeSquareMetres, r.PerNightRate, currency, r.IsPublished, r.IsOperational,
         r.Photos.OrderBy(p => p.Kind).ThenBy(p => p.Id).Select(p => new RoomPhotoDto(p.Id, p.Kind.ToString(), p.Url, p.Caption)).ToList(),
-        r.IsTwinRoom, r.IsHoneymoonSuite, policy, search is null ? null : policy is { PublicBooking: true } && (search.Children is not > 0 || policy.ChildrenAllowed));
-    }
+        r.IsTwinRoom, r.IsHoneymoonSuite);
     private static OfferingDto ToDto(BranchOffering o, string currency) => new(o.Id, o.HotelId, o.Kind.ToString(), o.Name, o.Description,
         o.ImageUrl, o.OpeningHours, o.Price, currency, o.IsPublished);
 }
