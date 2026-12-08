@@ -31,7 +31,7 @@ jobs:
             --publish 127.0.0.1:14333:1433 \
             --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
             --env MSSQL_MEMORY_LIMIT_MB=2048 --env MSSQL_SA_PASSWORD \
-            mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+            mcr.microsoft.com/mssql/server:2022-latest
           for attempt in {1..60}; do
             if docker exec iges-ci-sql sh -c \
               'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1"' >/dev/null 2>&1; then
